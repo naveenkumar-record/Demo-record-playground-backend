@@ -1,0 +1,53 @@
+import crypto from "crypto";
+import { Schema, model } from "mongoose";
+
+export type WorkflowVerificationMethod = "text" | "voice" | "video";
+
+export type WorkflowDocument = {
+  workflowId: string;
+  orgId: string;
+  userId: string;
+  name: string;
+  workflowType: string;
+  startMessage: string;
+  completionMessage: string;
+  skillIds: string[];
+  verificationMethod: WorkflowVerificationMethod;
+  mode: "test" | "live";
+  projectId: string;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+const workflowSchema = new Schema<WorkflowDocument>(
+  {
+    workflowId: {
+      type: String,
+      required: true,
+      unique: true,
+      immutable: true,
+      default: () => `wf_${crypto.randomBytes(10).toString("hex")}`,
+    },
+    orgId: { type: String, required: true, trim: true, index: true },
+    userId: { type: String, required: true, trim: true, index: true },
+    name: { type: String, required: true, trim: true },
+    workflowType: { type: String, required: true, trim: true },
+    startMessage: { type: String, default: "", trim: true },
+    completionMessage: { type: String, default: "", trim: true },
+    skillIds: { type: [String], default: [] },
+    verificationMethod: {
+      type: String,
+      enum: ["text", "voice", "video"],
+      required: true,
+    },
+    mode: { type: String, enum: ["test", "live"], required: true, default: "test" },
+    projectId: { type: String, default: "", trim: true, index: true },
+    isActive: { type: Boolean, required: true, default: true },
+  },
+  { timestamps: true, collection: "record_studio_workflows" },
+);
+
+workflowSchema.index({ orgId: 1, name: 1 });
+
+export const WorkflowModel = model<WorkflowDocument>("Workflow", workflowSchema);

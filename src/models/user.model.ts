@@ -1,0 +1,48 @@
+import { Schema, model } from "mongoose";
+
+export type UserDocument = {
+  userId: string;
+  email: string;
+  password?: string;
+  isEmailVerified: boolean;
+  authProviders?: {
+    google: boolean;
+  };
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+const userSchema = new Schema<UserDocument>(
+  {
+    userId: {
+      type: String,
+      required: true,
+      unique: true,
+      immutable: true,
+      default: () => Array.from({ length: 12 }, () => Math.floor(Math.random() * 10)).join(""),
+    },
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
+    },
+    password: String,
+    isEmailVerified: {
+      type: Boolean,
+      default: false,
+    },
+    authProviders: {
+      google: {
+        type: Boolean,
+      },
+    },
+  },
+  {
+    timestamps: true,
+    collection: "record_studio_users",
+  },
+);
+
+export const UserModel = model<UserDocument>("User", userSchema);

@@ -1,0 +1,75 @@
+import crypto from "crypto";
+import { Request, Response, NextFunction } from "express";
+import { ApiKeyModel } from "../models/api-key.model";
+
+const TIMESTAMP_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
+
+export const verifySignature = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  const apiKey   = req.headers["x-api-key"]   as string;
+  const signature = req.headers["x-signature"] as string;
+  const timestamp = req.headers["x-timestamp"] as string;
+
+  if (!apiKey || !signature || !timestamp) {
+    res.status(401).json({ error: "Missing required headers: x-api-key, x-signature, x-timestamp" });
+    return;
+  }
+
+  const reqTime = parseInt(timestamp, 10);
+  const timeDiff = Math.abs(Date.now() - reqTime);
+
+  if (isNaN(reqTime) || timeDiff > TIMESTAMP_WINDOW_MS) {
+    res.status(401).json({ error: "Request timestamp expired" });
+    return;
+  }
+
+  const record = await ApiKeyModel.findOne(
+    { apiKey, isActive: true },
+    { secretKey: 1, keyId: 1, orgId: 1, mode: 1 }
+  ).lean();
+
+  if (!record) {
+    res.status(401).json({ error: "Invalid API key" });
+    return;
+  }
+
+  const hasBody = req.body && Object.keys(req.body).length > 0;
+  const bodyString = hasBody ? JSON.stringify(req.body) : "";
+
+  const payload = `${req.method}:${req.originalUrl}:${timestamp}:${bodyString}`;
+
+  const expected = crypto
+    .createHmac("sha256", record.secretKey)
+    .update(payload)
+    .digest("hex");
+
+  let sigBuffer: Buffer;
+  let expBuffer: Buffer;
+
+  try {
+    sigBuffer = Buffer.from(signature, "hex");
+    expBuffer = Buffer.from(expected, "hex");
+  } catch {
+    res.status(401).json({ error: "Invalid signature format" });
+    return;
+  }
+
+  if (
+    sigBuffer.length !== expBuffer.length ||
+    !crypto.timingSafeEqual(sigBuffer, expBuffer)
+  ) {
+    res.status(401).json({ error: "Invalid signature" });
+    return;
+  }
+
+  (req as any).apiKeyRecord = {
+    keyId: record.keyId,
+    orgId: record.orgId,
+    mode: record.mode,
+  };
+
+  next();
+};

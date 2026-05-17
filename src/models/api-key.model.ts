@@ -1,0 +1,36 @@
+import { Schema, model } from "mongoose";
+
+export type ApiKeyDocument = {
+  userId: string;
+  orgId: string;
+  name: string;
+  keyId: string;
+  apiKey: string;
+  secretKey: string;
+  mode: "test" | "live";
+  projectId: string;
+  isActive: boolean;
+  verifiedProfiles: number;
+  totalRequests: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+const apiKeySchema = new Schema<ApiKeyDocument>(
+  {
+    userId: { type: String, required: true, trim: true, index: true },
+    orgId: { type: String, required: true, trim: true, index: true },
+    name: { type: String, required: true, trim: true },
+    keyId: { type: String, required: true, unique: true, trim: true },
+    apiKey: { type: String, required: true, unique: true, trim: true },
+    secretKey: { type: String, required: true, trim: true },
+    mode: { type: String, enum: ["test", "live"], required: true, default: "test" },
+    projectId: { type: String, default: "", trim: true, index: true },
+    isActive: { type: Boolean, required: true, default: true },
+    verifiedProfiles: { type: Number, default: 0 },
+    totalRequests: { type: String, default: "0" },
+  },
+  { timestamps: true, collection: "record_studio_api_keys" },
+);
+
+export const ApiKeyModel = model<ApiKeyDocument>("ApiKey", apiKeySchema);

@@ -1,0 +1,24 @@
+import { z } from "zod";
+
+const orgIdQuery = z.object({ orgId: z.string().min(1, "Organization ID is required") });
+
+export const apiKeyValidation = {
+  // GET /api-keys?orgId=xxx
+  list: z.object({ query: orgIdQuery }),
+
+  // POST /api-keys?orgId=xxx
+  create: z.object({
+    query: orgIdQuery,
+    body: z.object({
+      name: z.string().min(1, "Name is required").max(100),
+      mode: z.enum(["test", "live"]),
+      projectId: z.string().optional(),
+    }),
+  }),
+
+  // DELETE /api-keys/:keyId?orgId=xxx
+  delete: z.object({
+    query: orgIdQuery,
+    params: z.object({ keyId: z.string().min(1) }),
+  }),
+};
