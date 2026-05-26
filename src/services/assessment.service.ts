@@ -1,8 +1,13 @@
-import { AssessmentModel, AssessmentCreationMethod } from "../models/assessment.model";
+import {
+  AssessmentModel,
+  AssessmentCreationMethod,
+  AssessmentSection,
+  CodingProblem,
+} from "../models/assessment.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
-import { MemberUserAccessModel } from "../models/member-user-access.model";
-import { ApiError } from "../utils/api-error";
-import { HTTP_STATUS } from "../constants/http.constants";
+import { MemberUserAccessModel }   from "../models/member-user-access.model";
+import { ApiError }                 from "../utils/api-error";
+import { HTTP_STATUS }              from "../constants/http.constants";
 
 type RequesterRole = "owner" | "superadmin" | "reader";
 
@@ -17,7 +22,7 @@ const resolveRole = async (userId: string, orgId: string): Promise<RequesterRole
   return memberAccess.role as RequesterRole;
 };
 
-// ── Types ────────────────────────────────────────────────────────────────────
+// ── Types ─────────────────────────────────────────────────────────────────────
 
 export type AssessmentItem = {
   assessmentId:    string;
@@ -26,48 +31,46 @@ export type AssessmentItem = {
   description:     string;
   mode:            "test" | "live";
   isActive:        boolean;
+  isPublished:     boolean;
   creationMethod:  AssessmentCreationMethod;
-  // AI Step 1
+  // Job Details
   jobTitle:        string;
   jobDescription:  string;
   roleType:        string;
   experienceRange: string;
   skills:          string[];
-  // AI Step 2
+  // Question Preferences (AI)
   questionSetType: string;
   totalMarks:      number;
   passMarks:       number;
   duration:        number;
   difficulty:      string;
+  // Knowledge Assessment sections
+  sections:        AssessmentSection[];
+  // Skill Assessment coding problems
+  codingProblems:  CodingProblem[];
   createdAt:       Date;
   updatedAt:       Date;
 };
 
 export type AssessmentListResult = {
   assessments: AssessmentItem[];
-  pagination: {
-    total:      number;
-    page:       number;
-    limit:      number;
-    totalPages: number;
-  };
+  pagination: { total: number; page: number; limit: number; totalPages: number };
 };
 
 export type CreateAssessmentInput = {
-  orgId:          string;
-  name:           string;
+  orgId:           string;
+  name:            string;
   assessmentType?: string;
-  description?:   string;
-  mode?:          "test" | "live";
-  projectId?:     string;
-  creationMethod: AssessmentCreationMethod;
-  // AI Step 1
+  description?:    string;
+  mode?:           "test" | "live";
+  projectId?:      string;
+  creationMethod:  AssessmentCreationMethod;
   jobTitle?:        string;
   jobDescription?:  string;
   roleType?:        string;
   experienceRange?: string;
   skills?:          string[];
-  // AI Step 2
   questionSetType?: string;
   totalMarks?:      number;
   passMarks?:       number;
@@ -75,46 +78,30 @@ export type CreateAssessmentInput = {
   difficulty?:      string;
 };
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
-const toAssessmentItem = (doc: {
-  assessmentId:    string;
-  name:            string;
-  assessmentType:  string;
-  description:     string;
-  mode:            "test" | "live";
-  isActive:        boolean;
-  creationMethod:  AssessmentCreationMethod;
-  jobTitle:        string;
-  jobDescription:  string;
-  roleType:        string;
-  experienceRange: string;
-  skills:          string[];
-  questionSetType: string;
-  totalMarks:      number;
-  passMarks:       number;
-  duration:        number;
-  difficulty:      string;
-  createdAt:       Date;
-  updatedAt:       Date;
-}): AssessmentItem => ({
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const toAssessmentItem = (doc: any): AssessmentItem => ({
   assessmentId:    doc.assessmentId,
   name:            doc.name,
   assessmentType:  doc.assessmentType,
   description:     doc.description,
   mode:            doc.mode,
   isActive:        doc.isActive,
+  isPublished:     doc.isPublished ?? false,
   creationMethod:  doc.creationMethod,
   jobTitle:        doc.jobTitle,
   jobDescription:  doc.jobDescription,
   roleType:        doc.roleType,
   experienceRange: doc.experienceRange,
-  skills:          doc.skills,
+  skills:          doc.skills ?? [],
   questionSetType: doc.questionSetType,
   totalMarks:      doc.totalMarks,
   passMarks:       doc.passMarks,
   duration:        doc.duration,
   difficulty:      doc.difficulty,
+  sections:        doc.sections        ?? [],
+  codingProblems:  doc.codingProblems  ?? [],
   createdAt:       doc.createdAt,
   updatedAt:       doc.updatedAt,
 });
@@ -146,8 +133,22 @@ export const listAssessmentsService = async (
 
   return {
     assessments: assessments.map(toAssessmentItem),
-    pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    pagination:  { total, page, limit, totalPages: Math.ceil(total / limit) },
   };
+};
+
+export const getAssessmentByIdService = async (
+  userId:       string,
+  orgId:        string,
+  assessmentId: string,
+): Promise<AssessmentItem> => {
+  await resolveRole(userId, orgId);
+
+  const assessment = await AssessmentModel.findOne({ assessmentId, orgId }).lean();
+  if (!assessment) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
+  }
+  return toAssessmentItem(assessment);
 };
 
 export const createAssessmentService = async (
@@ -163,23 +164,87 @@ export const createAssessmentService = async (
     orgId:           input.orgId,
     userId,
     name:            input.name,
-    assessmentType:  input.assessmentType?.trim() ?? "",
-    description:     input.description?.trim() ?? "",
-    mode:            input.mode ?? "test",
-    projectId:       input.projectId?.trim() ?? "",
+    assessmentType:  input.assessmentType?.trim()  ?? "",
+    description:     input.description?.trim()     ?? "",
+    mode:            input.mode                    ?? "test",
+    projectId:       input.projectId?.trim()       ?? "",
     creationMethod:  input.creationMethod,
-    jobTitle:        input.jobTitle?.trim() ?? "",
-    jobDescription:  input.jobDescription?.trim() ?? "",
-    roleType:        input.roleType?.trim() ?? "",
+    jobTitle:        input.jobTitle?.trim()        ?? "",
+    jobDescription:  input.jobDescription?.trim()  ?? "",
+    roleType:        input.roleType?.trim()        ?? "",
     experienceRange: input.experienceRange?.trim() ?? "",
-    skills:          input.skills ?? [],
+    skills:          input.skills                  ?? [],
     questionSetType: input.questionSetType?.trim() ?? "",
-    totalMarks:      input.totalMarks ?? 100,
-    passMarks:       input.passMarks ?? 65,
-    duration:        input.duration ?? 75,
-    difficulty:      input.difficulty?.trim() ?? "",
+    totalMarks:      input.totalMarks              ?? 100,
+    passMarks:       input.passMarks               ?? 65,
+    duration:        input.duration                ?? 75,
+    difficulty:      input.difficulty?.trim()      ?? "",
+    sections:        [],
+    codingProblems:  [],
   });
 
+  return toAssessmentItem(assessment);
+};
+
+export const updateKnowledgeAssessmentService = async (
+  userId:       string,
+  orgId:        string,
+  assessmentId: string,
+  sections:     AssessmentSection[],
+): Promise<AssessmentItem> => {
+  const role = await resolveRole(userId, orgId);
+  if (role === "reader") {
+    throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot modify assessments");
+  }
+
+  const assessment = await AssessmentModel.findOneAndUpdate(
+    { assessmentId, orgId },
+    { $set: { sections } },
+    { new: true },
+  ).lean();
+
+  if (!assessment) throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
+  return toAssessmentItem(assessment);
+};
+
+export const updateCodingProblemsService = async (
+  userId:         string,
+  orgId:          string,
+  assessmentId:   string,
+  codingProblems: CodingProblem[],
+): Promise<AssessmentItem> => {
+  const role = await resolveRole(userId, orgId);
+  if (role === "reader") {
+    throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot modify assessments");
+  }
+
+  const assessment = await AssessmentModel.findOneAndUpdate(
+    { assessmentId, orgId },
+    { $set: { codingProblems } },
+    { new: true },
+  ).lean();
+
+  if (!assessment) throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
+  return toAssessmentItem(assessment);
+};
+
+export const publishAssessmentService = async (
+  userId:       string,
+  orgId:        string,
+  assessmentId: string,
+): Promise<AssessmentItem> => {
+  const role = await resolveRole(userId, orgId);
+  if (role === "reader") {
+    throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot publish assessments");
+  }
+
+  const assessment = await AssessmentModel.findOneAndUpdate(
+    { assessmentId, orgId },
+    { $set: { isPublished: true, isActive: true } },
+    { new: true },
+  ).lean();
+
+  if (!assessment) throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
   return toAssessmentItem(assessment);
 };
 
@@ -194,13 +259,10 @@ export const toggleAssessmentActiveService = async (
   }
 
   const assessment = await AssessmentModel.findOne({ assessmentId, orgId });
-  if (!assessment) {
-    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
-  }
+  if (!assessment) throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
 
   assessment.isActive = !assessment.isActive;
   await assessment.save();
-
   return toAssessmentItem(assessment);
 };
 

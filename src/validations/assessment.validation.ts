@@ -2,14 +2,59 @@ import { z } from "zod";
 
 const orgIdQuery = z.object({ orgId: z.string().min(1, "Organization ID is required") });
 
+const answerSchema = z.object({
+  answerId:   z.string().optional(),
+  answerText: z.string().max(5000).default(""),
+  isCorrect:  z.boolean().default(false),
+});
+
+const questionSchema = z.object({
+  questionId:   z.string().optional(),
+  questionText: z.string().max(5000).default(""),
+  marks:        z.number().min(0).default(1),
+  answers:      z.array(answerSchema).max(10).default([]),
+});
+
+const sectionSchema = z.object({
+  sectionId:         z.string().optional(),
+  sectionType:       z.enum(["single_choice", "short_answer", "long_answer", "true_false"]),
+  pointsPerQuestion: z.number().min(0).default(1),
+  questions:         z.array(questionSchema).max(200).default([]),
+});
+
+const testCaseSchema = z.object({
+  input:          z.string().max(5000).default(""),
+  expectedOutput: z.string().max(5000).default(""),
+  explanation:    z.string().max(1000).default(""),
+});
+
+const codingProblemSchema = z.object({
+  problemId:           z.string().optional(),
+  title:               z.string().max(200).default(""),
+  marks:               z.number().min(0).default(1),
+  allowedLanguages:    z.array(z.string()).default(["Python"]),
+  problemStatement:    z.string().max(10000).default(""),
+  sampleInput:         z.string().max(5000).default(""),
+  sampleOutput:        z.string().max(5000).default(""),
+  solutionLanguage:    z.string().max(50).default("Python"),
+  solutionCode:        z.string().max(20000).default(""),
+  solutionExplanation: z.string().max(5000).default(""),
+  testCases:           z.array(testCaseSchema).max(50).default([]),
+});
+
 export const assessmentValidation = {
   list: z.object({
     query: orgIdQuery.extend({
-      page:      z.string().regex(/^\d+$/, "Page must be a number").optional(),
-      limit:     z.string().regex(/^\d+$/, "Limit must be a number").optional(),
+      page:      z.string().regex(/^\d+$/).optional(),
+      limit:     z.string().regex(/^\d+$/).optional(),
       mode:      z.enum(["test", "live"]).optional(),
       projectId: z.string().optional(),
     }),
+  }),
+
+  getById: z.object({
+    params: z.object({ assessmentId: z.string().min(1) }),
+    query:  orgIdQuery,
   }),
 
   create: z.object({
@@ -21,19 +66,40 @@ export const assessmentValidation = {
       mode:           z.enum(["test", "live"]).optional(),
       projectId:      z.string().trim().optional(),
       creationMethod: z.enum(["ai", "custom"]),
-      // AI Step 1
+      // Job Details
       jobTitle:        z.string().trim().max(150).optional(),
       jobDescription:  z.string().trim().max(1500).optional(),
       roleType:        z.string().trim().max(80).optional(),
       experienceRange: z.string().trim().max(50).optional(),
       skills:          z.array(z.string().trim().min(1).max(80)).max(5).optional(),
-      // AI Step 2
+      // Question Preferences
       questionSetType: z.string().trim().max(80).optional(),
       totalMarks:      z.number().min(0).optional(),
       passMarks:       z.number().min(0).optional(),
       duration:        z.number().min(0).optional(),
       difficulty:      z.string().trim().max(30).optional(),
     }),
+  }),
+
+  updateSections: z.object({
+    params: z.object({ assessmentId: z.string().min(1) }),
+    body: z.object({
+      orgId:    z.string().min(1),
+      sections: z.array(sectionSchema).max(20),
+    }),
+  }),
+
+  updateCodingProblems: z.object({
+    params: z.object({ assessmentId: z.string().min(1) }),
+    body: z.object({
+      orgId:          z.string().min(1),
+      codingProblems: z.array(codingProblemSchema).max(20),
+    }),
+  }),
+
+  publish: z.object({
+    params: z.object({ assessmentId: z.string().min(1) }),
+    body:   z.object({ orgId: z.string().min(1) }),
   }),
 
   toggleActive: z.object({

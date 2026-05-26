@@ -10,6 +10,7 @@ import dashboardRoutes from "./dashboard.route";
 import billingRoutes     from "./billing.route";
 import orgProjectRoutes  from "./org-project.route";
 import externalRoutes    from "./external.route";
+import apiKeyRoutes      from "./api-key.route";
 
 export const apiRoutes = Router();
 apiRoutes.use("/auth", authRouter);
@@ -22,3 +23,4 @@ apiRoutes.use("/dashboard", dashboardRoutes);
 apiRoutes.use("/billing", billingRoutes);
 apiRoutes.use("/projects", orgProjectRoutes);
 apiRoutes.use("/external", externalRoutes);
+apiRoutes.use("/api-keys", apiKeyRoutes);

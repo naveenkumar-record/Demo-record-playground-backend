@@ -28,7 +28,7 @@ export const verifySignature = async (
 
   const record = await ApiKeyModel.findOne(
     { apiKey, isActive: true },
-    { secretKey: 1, keyId: 1, orgId: 1, mode: 1 }
+    { secretKey: 1, keyId: 1, orgId: 1, mode: 1, userId: 1, projectId: 1 }
   ).lean();
 
   if (!record) {
@@ -66,9 +66,11 @@ export const verifySignature = async (
   }
 
   (req as any).apiKeyRecord = {
-    keyId: record.keyId,
-    orgId: record.orgId,
-    mode: record.mode,
+    keyId:     record.keyId,
+    orgId:     record.orgId,
+    userId:    record.userId,
+    projectId: record.projectId ?? "",
+    mode:      record.mode,
   };
 
   next();

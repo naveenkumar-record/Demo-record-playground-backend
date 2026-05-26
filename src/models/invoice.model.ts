@@ -30,7 +30,7 @@ const invoiceSchema = new Schema<InvoiceDocument>(
   },
   {
     timestamps: true,
-    collection: "record_studio_users_invoices",
+    collection: "whitecollar_users_invoices",
   },
 );
 
