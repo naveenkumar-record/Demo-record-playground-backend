@@ -49,4 +49,10 @@ export const env = {
   cloudinaryCloudName: process.env.CLOUDINARY_CLOUD_NAME,
   cloudinaryApiKey: process.env.CLOUDINARY_API_KEY,
   cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET,
+
+  whatsappPhoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID,
+  whatsappAccessToken: process.env.WHATSAPP_ACCESS_TOKEN,
+  whatsappTemplateName: "starting_message_default",
+  whatsappTemplateLanguage: "en",
+  verificationBaseUrl: process.env.VERIFICATION_BASE_URL ?? "http://localhost:3000/verification",
 };

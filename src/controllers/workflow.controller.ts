@@ -6,6 +6,7 @@ import { HTTP_STATUS } from "../constants/http.constants";
 import { AUTH_MESSAGES } from "../constants/auth.constants";
 import { ApiError } from "../utils/api-error";
 import {
+  createWorkflowCandidatesService,
   createWorkflowService,
   listWorkflowSkillsService,
   listWorkflowsService,
@@ -84,6 +85,30 @@ export const createWorkflow = asyncHandler(
 
     res.status(HTTP_STATUS.CREATED).json(
       apiResponse({ message: "Workflow created successfully", data: { workflow } }),
+    );
+  },
+);
+
+export const createWorkflowCandidates = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!req.user) { unauthorized(res); return; }
+
+    const { candidates } = req.body as {
+      candidates: { name: string; phoneNumber: string; role?: string }[];
+    };
+    const workflowId = String(req.params.workflowId);
+
+    const created = await createWorkflowCandidatesService(
+      req.user.userId,
+      workflowId,
+      candidates,
+    );
+
+    res.status(HTTP_STATUS.CREATED).json(
+      apiResponse({
+        message: "Verification requests sent successfully",
+        data: { candidates: created },
+      }),
     );
   },
 );

@@ -9,6 +9,7 @@ export type WorkflowDocument = {
   userId: string;
   name: string;
   workflowType: string;
+  jobDescription: string;
   startMessage: string;
   completionMessage: string;
   skillIds: string[];
@@ -33,6 +34,7 @@ const workflowSchema = new Schema<WorkflowDocument>(
     userId: { type: String, required: true, trim: true, index: true },
     name: { type: String, required: true, trim: true },
     workflowType: { type: String, required: true, trim: true },
+    jobDescription: { type: String, default: "", trim: true },
     startMessage: { type: String, default: "", trim: true },
     completionMessage: { type: String, default: "", trim: true },
     skillIds: { type: [String], default: [] },

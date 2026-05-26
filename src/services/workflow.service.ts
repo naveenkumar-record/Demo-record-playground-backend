@@ -1,9 +1,13 @@
 import { WorkflowModel, WorkflowVerificationMethod } from "../models/workflow.model";
+import crypto from "crypto";
 import { SkillModel } from "../models/skill.model";
+import { WorkflowCandidateModel } from "../models/workflow-candidate.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel } from "../models/member-user-access.model";
 import { ApiError } from "../utils/api-error";
 import { HTTP_STATUS } from "../constants/http.constants";
+import { env } from "../config/env";
+import { sendWhatsAppVerificationTemplate } from "./whatsapp.service";
 
 
 type RequesterRole = "owner" | "superadmin" | "reader";
@@ -60,6 +64,7 @@ export type CreateWorkflowInput = {
   orgId: string;
   name: string;
   workflowType: string;
+  jobDescription?: string;
   startMessage?: string;
   completionMessage?: string;
   skillIds: string[];
@@ -67,6 +72,14 @@ export type CreateWorkflowInput = {
   mode?: "test" | "live";
   projectId?: string;
 };
+
+export type CreateWorkflowCandidateInput = {
+  name: string;
+  phoneNumber: string;
+  role?: string;
+};
+
+const WHATSAPP_SEND_CONCURRENCY = 5;
 
 export const listWorkflowSkillsService = async (): Promise<SkillOption[]> => {
   const skills = await SkillModel.find(
@@ -209,8 +222,9 @@ export const createWorkflowService = async (
     userId,
     name: input.name,
     workflowType: input.workflowType,
-    startMessage: input.startMessage ?? "",
-    completionMessage: input.completionMessage ?? "",
+    jobDescription: input.jobDescription ?? "",
+    startMessage: "Record Technology Labs has sent the link for your skill verification process. Kindly click on the link below and proceed with the verification to showcase and prove your skills successfully.",
+    completionMessage: "You're all set! We'll review your information and reach out shortly.",
     skillIds: input.skillIds,
     verificationMethod: input.verificationMethod,
     mode: input.mode ?? "test",
@@ -218,6 +232,118 @@ export const createWorkflowService = async (
   });
 
   return toWorkflowItem(workflow);
+};
+
+export const createWorkflowCandidatesService = async (
+  userId: string,
+  workflowId: string,
+  candidates: CreateWorkflowCandidateInput[],
+) => {
+  const workflow = await WorkflowModel.findOne({ workflowId });
+  if (!workflow) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Workflow not found");
+  }
+
+  const role = await resolveRole(userId, workflow.orgId);
+  if (role === "reader") {
+    throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot add candidates");
+  }
+
+  const candidateDocs = candidates.map((candidate) => {
+    const name = candidate.name.trim();
+    const phoneNumber = candidate.phoneNumber.replace(/[^\d]/g, "");
+    if (!name) {
+      throw new ApiError(HTTP_STATUS.BAD_REQUEST, "Candidate name is required");
+    }
+    if (!phoneNumber) {
+      throw new ApiError(HTTP_STATUS.BAD_REQUEST, `Phone number is required for ${name}`);
+    }
+
+    const candidateId = crypto.randomUUID();
+    return {
+      candidateId,
+      workflowId,
+      orgId: workflow.orgId,
+      userId,
+      name,
+      phoneNumber,
+      role: candidate.role?.trim() ?? "",
+      verificationLink: buildVerificationLink(workflowId, candidateId),
+    };
+  });
+
+  let created;
+  try {
+    created = await WorkflowCandidateModel.insertMany(candidateDocs, { ordered: true });
+  } catch (error: any) {
+    if (error?.code === 11000) {
+      throw new ApiError(HTTP_STATUS.CONFLICT, "A candidate with this phone number already exists in this workflow");
+    }
+    throw error;
+  }
+
+  const results = await mapWithConcurrency(created, WHATSAPP_SEND_CONCURRENCY, async (doc) => {
+    try {
+      const whatsappMessageId = await sendWhatsAppVerificationTemplate({
+        to: doc.phoneNumber,
+        name: doc.name,
+        verificationLink: doc.verificationLink,
+      });
+
+      const sentAt = new Date();
+      await WorkflowCandidateModel.updateOne(
+        { candidateId: doc.candidateId },
+        { $set: { whatsappMessageId, sentAt, deliveryError: "" } },
+      );
+      doc.whatsappMessageId = whatsappMessageId;
+      doc.sentAt = sentAt;
+      doc.deliveryError = "";
+      return { ok: true, doc };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "WhatsApp send failed";
+      await WorkflowCandidateModel.updateOne(
+        { candidateId: doc.candidateId },
+        { $set: { deliveryError: message, sentAt: null } },
+      );
+      doc.deliveryError = message;
+      doc.sentAt = null;
+      return { ok: false, doc, error: message };
+    }
+  });
+
+  const failed = results.filter((result) => !result.ok);
+  if (failed.length > 0) {
+    const firstError = failed[0]?.error ?? "WhatsApp send failed";
+    throw new ApiError(
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
+      `${failed.length} WhatsApp message${failed.length === 1 ? "" : "s"} failed. First error: ${firstError}`,
+    );
+  }
+
+  return created;
+};
+
+const buildVerificationLink = (workflowId: string, candidateId: string) =>
+  `${env.verificationBaseUrl}?workflowId=${encodeURIComponent(workflowId)}&candidateId=${encodeURIComponent(candidateId)}`;
+
+const mapWithConcurrency = async <T, TResult>(
+  items: T[],
+  concurrency: number,
+  mapper: (item: T) => Promise<TResult>,
+): Promise<TResult[]> => {
+  const results: TResult[] = new Array(items.length);
+  let nextIndex = 0;
+
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      results[currentIndex] = await mapper(items[currentIndex]);
+    }
+  });
+
+  await Promise.all(workers);
+  return results;
 };
 
 
