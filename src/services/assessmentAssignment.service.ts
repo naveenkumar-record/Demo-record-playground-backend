@@ -1,4 +1,9 @@
 import { AssessmentAssignmentModel, CandidateRecord } from "../models/assessmentAssignment.model";
+import { AssessmentModel } from "../models/assessment.model";
+import { emailService } from "./email.service";
+import { assessmentInviteTemplate } from "../views/email-templates";
+import { env } from "../config/env";
+import { logger } from "../utils/logger";
 
 // ── Shared item type ──────────────────────────────────────────────────────────
 
@@ -98,6 +103,36 @@ export const createAssignmentService = async (payload: {
     candidates:      candidateRecords,
     totalCandidates: candidateRecords.length,
   });
+
+  // Send invite emails to all newly assigned candidates (fire-and-forget)
+  if (candidateRecords.length > 0) {
+    const assessment = await AssessmentModel.findOne({ assessmentId: payload.assessmentId }).lean();
+    if (assessment) {
+      await Promise.allSettled(
+        candidateRecords.map((candidate) => {
+          const assessmentUrl = `${env.clientUrl}/assessment/${payload.assessmentId}?candidateId=${candidate.candidateId}`;
+          const html = assessmentInviteTemplate({
+            candidateName:  candidate.name,
+            assessmentName: assessment.name,
+            assessmentType: assessment.assessmentType || "Assessment",
+            jobTitle:       assessment.jobTitle || "—",
+            duration:       assessment.duration,
+            totalMarks:     assessment.totalMarks,
+            passMarks:      assessment.passMarks,
+            difficulty:     assessment.difficulty || "—",
+            assessmentUrl,
+          });
+          return emailService
+            .sendEmail({
+              to:      candidate.email,
+              subject: `You've been invited to take: ${assessment.name}`,
+              html,
+            })
+            .catch((err) => logger.error(`Failed to send invite to ${candidate.email}`, err));
+        }),
+      );
+    }
+  }
 
   return toItem(doc, inListRemoved, alreadyAssigned);
 };
