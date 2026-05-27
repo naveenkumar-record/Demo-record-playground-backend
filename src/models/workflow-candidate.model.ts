@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { Schema, model } from "mongoose";
 
-export type WorkflowCandidateStatus = "requested" | "accepted" | "expired";
+export type WorkflowCandidateStatus = "requested" | "accepted" | "expired" | "completed";
 
 export type WorkflowCandidateDocument = {
   candidateId: string;
@@ -16,6 +16,7 @@ export type WorkflowCandidateDocument = {
   whatsappMessageId: string;
   deliveryError: string;
   sentAt: Date | null;
+  completedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -35,7 +36,12 @@ const workflowCandidateSchema = new Schema<WorkflowCandidateDocument>(
     name: { type: String, required: true, trim: true },
     phoneNumber: { type: String, required: true, trim: true },
     role: { type: String, default: "", trim: true },
-    status: { type: String, enum: ["requested", "accepted", "expired"], default: "requested" },
+    status: {
+      type: String,
+      enum: ["requested", "accepted", "expired", "completed"],
+      default: "requested",
+    },
+    completedAt: { type: Date, default: null },
     verificationLink: { type: String, required: true, trim: true },
     whatsappMessageId: { type: String, default: "", trim: true },
     deliveryError: { type: String, default: "", trim: true },
