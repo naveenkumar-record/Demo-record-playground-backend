@@ -2,19 +2,29 @@ import crypto from "crypto";
 import { Request, Response, NextFunction } from "express";
 import { ApiKeyModel } from "../models/api-key.model";
 
-const TIMESTAMP_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
+const TIMESTAMP_WINDOW_MS = 5 * 60 * 1000;
 
 export const verifySignature = async (
   req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
-  const apiKey   = req.headers["x-api-key"]   as string;
-  const signature = req.headers["x-signature"] as string;
-  const timestamp = req.headers["x-timestamp"] as string;
+  // ── DEBUG: log every header that actually arrived ──────────────────────────
+  // console.log("Incoming headers:", JSON.stringify(req.headers, null, 2));
+
+  const apiKey    = (req.headers["x-api-key"]   as string)?.trim();
+  const signature = (req.headers["x-signature"] as string)?.trim();
+  const timestamp = (req.headers["x-timestamp"] as string)?.trim();
 
   if (!apiKey || !signature || !timestamp) {
-    res.status(401).json({ error: "Missing required headers: x-api-key, x-signature, x-timestamp" });
+    res.status(401).json({
+      error: "Missing required headers: x-api-key, x-signature, x-timestamp",
+      debug: {
+        receivedApiKey:    !!apiKey,
+        receivedSignature: !!signature,
+        receivedTimestamp: !!timestamp,
+      },
+    });
     return;
   }
 
@@ -31,20 +41,29 @@ export const verifySignature = async (
     { secretKey: 1, keyId: 1, orgId: 1, mode: 1, userId: 1, projectId: 1 }
   ).lean();
 
+  // console.log("API Key Record:", record);
+
   if (!record) {
     res.status(401).json({ error: "Invalid API key" });
     return;
   }
 
   const hasBody = req.body && Object.keys(req.body).length > 0;
-  const bodyString = hasBody ? JSON.stringify(req.body) : "";
+  const bodyString = hasBody
+    ? JSON.stringify(req.body, Object.keys(req.body).sort())
+    : "";
 
   const payload = `${req.method}:${req.originalUrl}:${timestamp}:${bodyString}`;
+
+  // console.log("Server Payload:", JSON.stringify(payload));
 
   const expected = crypto
     .createHmac("sha256", record.secretKey)
     .update(payload)
     .digest("hex");
+
+  // console.log("Expected Signature:", expected);
+  // console.log("Received Signature:", signature);
 
   let sigBuffer: Buffer;
   let expBuffer: Buffer;

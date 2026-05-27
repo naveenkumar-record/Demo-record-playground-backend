@@ -33,4 +33,4 @@ const apiKeySchema = new Schema<ApiKeyDocument>(
   { timestamps: true, collection: "whitecollar_api_keys" },
 );
 
-export const ApiKeyModel = model<ApiKeyDocument>("ApiKey", apiKeySchema);
+export const ApiKeyModel = model<ApiKeyDocument>("whitecollar_api_keys", apiKeySchema);
