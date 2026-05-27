@@ -31,9 +31,12 @@ export type WorkflowItem = {
   environment:        "PRODUCTION" | "TEST";
   isActive:           boolean;
   status:             "Active" | "Paused";
-  totalRequests:      number;   
-  totalVerifications: number;   
-  verifiedCount:      number;  
+  totalRequests:      number;
+  totalVerifications: number;
+  verifiedCount:      number;
+  notAttempted:       number;
+  inProgress:         number;
+  expired:            number;
   completionPercent:  number;
   workflowType:       string;
   skillIds:           string[];
@@ -64,6 +67,9 @@ export type CreateWorkflowInput = {
   orgId: string;
   name: string;
   workflowType: string;
+  jobTitle?: string;
+  roleType?: string;
+  experienceRange?: string;
   jobDescription?: string;
   startMessage?: string;
   completionMessage?: string;
@@ -222,6 +228,9 @@ export const createWorkflowService = async (
     userId,
     name: input.name,
     workflowType: input.workflowType,
+    jobTitle: input.jobTitle?.trim() ?? "",
+    roleType: input.roleType?.trim() ?? "",
+    experienceRange: input.experienceRange?.trim() ?? "",
     jobDescription: input.jobDescription ?? "",
     startMessage: "Record Technology Labs has sent the link for your skill verification process. Kindly click on the link below and proceed with the verification to showcase and prove your skills successfully.",
     completionMessage: "You're all set! We'll review your information and reach out shortly.",
@@ -231,7 +240,7 @@ export const createWorkflowService = async (
     projectId: input.projectId?.trim() ?? "",
   });
 
-  return toWorkflowItem(workflow);
+  return toWorkflowItem(workflow, {});
 };
 
 export const createWorkflowCandidatesService = async (
@@ -379,8 +388,23 @@ export const listWorkflowsService = async (
     };
   }
 
+  const workflowIds = workflows.map((wf) => wf.workflowId);
+
+  type CandidateStat = { _id: { workflowId: string; status: string }; count: number };
+  const candidateStats = await WorkflowCandidateModel.aggregate<CandidateStat>([
+    { $match: { workflowId: { $in: workflowIds } } },
+    { $group: { _id: { workflowId: "$workflowId", status: "$status" }, count: { $sum: 1 } } },
+  ]);
+
+  const statsByWorkflow = new Map<string, Record<string, number>>();
+  for (const row of candidateStats) {
+    const wfId = row._id.workflowId;
+    if (!statsByWorkflow.has(wfId)) statsByWorkflow.set(wfId, {});
+    statsByWorkflow.get(wfId)![row._id.status] = row.count;
+  }
+
   return {
-    workflows: workflows.map(toWorkflowItem),
+    workflows: workflows.map((wf) => toWorkflowItem(wf, statsByWorkflow.get(wf.workflowId) ?? {})),
     pagination: {
       total,
       page,
@@ -390,31 +414,44 @@ export const listWorkflowsService = async (
   };
 };
 
-const toWorkflowItem = (workflow: {
-  workflowId: string;
-  name: string;
-  mode: "test" | "live";
-  isActive: boolean;
-  workflowType: string;
-  skillIds: string[];
-  verificationMethod: WorkflowVerificationMethod;
-  createdAt: Date;
-  updatedAt: Date;
-}): WorkflowItem => ({
-  keyId: workflow.workflowId,
-  workflowId: workflow.workflowId,
-  name: workflow.name,
-  mode: workflow.mode,
-  environment: workflow.mode === "live" ? "PRODUCTION" : "TEST",
-  isActive: workflow.isActive,
-  status: workflow.isActive ? "Active" : "Paused",
-  totalRequests: 0,
-  totalVerifications: 0,
-  verifiedCount: 0,
-  completionPercent: 0,
-  workflowType: workflow.workflowType,
-  skillIds: workflow.skillIds,
-  verificationMethod: workflow.verificationMethod,
-  createdAt: workflow.createdAt,
-  updatedAt: workflow.updatedAt,
-});
+const toWorkflowItem = (
+  workflow: {
+    workflowId: string;
+    name: string;
+    mode: "test" | "live";
+    isActive: boolean;
+    workflowType: string;
+    skillIds: string[];
+    verificationMethod: WorkflowVerificationMethod;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+  candidateStats: Record<string, number> = {},
+): WorkflowItem => {
+  const verifiedCount  = candidateStats["accepted"]  ?? 0;
+  const notAttempted   = candidateStats["requested"] ?? 0;
+  const expired        = candidateStats["expired"]   ?? 0;
+  const totalRequests  = verifiedCount + notAttempted + expired;
+
+  return {
+    keyId: workflow.workflowId,
+    workflowId: workflow.workflowId,
+    name: workflow.name,
+    mode: workflow.mode,
+    environment: workflow.mode === "live" ? "PRODUCTION" : "TEST",
+    isActive: workflow.isActive,
+    status: workflow.isActive ? "Active" : "Paused",
+    totalRequests,
+    totalVerifications: verifiedCount,
+    verifiedCount,
+    notAttempted,
+    inProgress: 0,
+    expired,
+    completionPercent: totalRequests > 0 ? Math.round((verifiedCount / totalRequests) * 100) : 0,
+    workflowType: workflow.workflowType,
+    skillIds: workflow.skillIds,
+    verificationMethod: workflow.verificationMethod,
+    createdAt: workflow.createdAt,
+    updatedAt: workflow.updatedAt,
+  };
+};
