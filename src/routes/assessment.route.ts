@@ -3,12 +3,13 @@ import { requireAuth }  from "../middlewares/auth.middleware";
 import { validate }     from "../middlewares/validate.middleware";
 import { assessmentValidation } from "../validations/assessment.validation";
 import { assignmentValidation }  from "../validations/assessmentAssignment.validation";
+import { questionValidation }    from "../validations/question.validation";
 import {
   listAssessments,
   getAssessmentById,
   createAssessment,
+  updateAssessment,
   updateSections,
-  updateCodingProblems,
   publishAssessment,
   toggleAssessmentActive,
   deleteAssessment,
@@ -19,6 +20,13 @@ import {
   listOrgAssignments,
   checkDuplicates,
 } from "../controllers/assessmentAssignment.controller";
+import {
+  listQuestions,
+  bulkReplaceQuestions,
+  addQuestion,
+  updateQuestion,
+  deleteQuestion,
+} from "../controllers/question.controller";
 
 const router = Router();
 router.use(requireAuth);
@@ -43,18 +51,18 @@ router.get(
   getAssessmentById,
 );
 
+// Update assessment metadata
+router.put(
+  "/:assessmentId",
+  validate(assessmentValidation.update),
+  updateAssessment,
+);
+
 // Knowledge Assessment sections
 router.put(
   "/:assessmentId/sections",
   validate(assessmentValidation.updateSections),
   updateSections,
-);
-
-// Skill Assessment coding problems
-router.put(
-  "/:assessmentId/coding",
-  validate(assessmentValidation.updateCodingProblems),
-  updateCodingProblems,
 );
 
 // Publish
@@ -74,6 +82,38 @@ router.delete(
   "/:assessmentId",
   validate(assessmentValidation.delete),
   deleteAssessment,
+);
+
+// ── Question routes ───────────────────────────────────────────────────────────
+
+router.get(
+  "/:assessmentId/questions",
+  validate(questionValidation.list),
+  listQuestions,
+);
+
+router.put(
+  "/:assessmentId/questions",
+  validate(questionValidation.bulkReplace),
+  bulkReplaceQuestions,
+);
+
+router.post(
+  "/:assessmentId/questions",
+  validate(questionValidation.add),
+  addQuestion,
+);
+
+router.put(
+  "/:assessmentId/questions/:questionId",
+  validate(questionValidation.update),
+  updateQuestion,
+);
+
+router.delete(
+  "/:assessmentId/questions/:questionId",
+  validate(questionValidation.delete),
+  deleteQuestion,
 );
 
 // ── Per-assessment assignment routes ─────────────────────────────────────────

@@ -2,7 +2,6 @@ import {
   AssessmentModel,
   AssessmentCreationMethod,
   AssessmentSection,
-  CodingProblem,
 } from "../models/assessment.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel }   from "../models/member-user-access.model";
@@ -47,8 +46,6 @@ export type AssessmentItem = {
   difficulty:      string;
   // Knowledge Assessment sections
   sections:        AssessmentSection[];
-  // Skill Assessment coding problems
-  codingProblems:  CodingProblem[];
   createdAt:       Date;
   updatedAt:       Date;
 };
@@ -101,7 +98,6 @@ const toAssessmentItem = (doc: any): AssessmentItem => ({
   duration:        doc.duration,
   difficulty:      doc.difficulty,
   sections:        doc.sections        ?? [],
-  codingProblems:  doc.codingProblems  ?? [],
   createdAt:       doc.createdAt,
   updatedAt:       doc.updatedAt,
 });
@@ -207,27 +203,6 @@ export const updateKnowledgeAssessmentService = async (
   return toAssessmentItem(assessment);
 };
 
-export const updateCodingProblemsService = async (
-  userId:         string,
-  orgId:          string,
-  assessmentId:   string,
-  codingProblems: CodingProblem[],
-): Promise<AssessmentItem> => {
-  const role = await resolveRole(userId, orgId);
-  if (role === "reader") {
-    throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot modify assessments");
-  }
-
-  const assessment = await AssessmentModel.findOneAndUpdate(
-    { assessmentId, orgId },
-    { $set: { codingProblems } },
-    { new: true },
-  ).lean();
-
-  if (!assessment) throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
-  return toAssessmentItem(assessment);
-};
-
 export const publishAssessmentService = async (
   userId:       string,
   orgId:        string,
@@ -263,6 +238,52 @@ export const toggleAssessmentActiveService = async (
 
   assessment.isActive = !assessment.isActive;
   await assessment.save();
+  return toAssessmentItem(assessment);
+};
+
+export type UpdateAssessmentInput = {
+  name?:            string;
+  jobTitle?:        string;
+  jobDescription?:  string;
+  roleType?:        string;
+  experienceRange?: string;
+  skills?:          string[];
+  questionSetType?: string;
+  totalMarks?:      number;
+  passMarks?:       number;
+  duration?:        number;
+  difficulty?:      string;
+};
+
+export const updateAssessmentService = async (
+  userId:       string,
+  orgId:        string,
+  assessmentId: string,
+  input:        UpdateAssessmentInput,
+): Promise<AssessmentItem> => {
+  const role = await resolveRole(userId, orgId);
+  if (role === "reader") throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot modify assessments");
+
+  const update: Record<string, unknown> = {};
+  if (input.name            !== undefined) update.name            = input.name.trim();
+  if (input.jobTitle        !== undefined) update.jobTitle        = input.jobTitle.trim();
+  if (input.jobDescription  !== undefined) update.jobDescription  = input.jobDescription.trim();
+  if (input.roleType        !== undefined) update.roleType        = input.roleType.trim();
+  if (input.experienceRange !== undefined) update.experienceRange = input.experienceRange.trim();
+  if (input.skills          !== undefined) update.skills          = input.skills;
+  if (input.totalMarks      !== undefined) update.totalMarks      = input.totalMarks;
+  if (input.passMarks       !== undefined) update.passMarks       = input.passMarks;
+  if (input.duration        !== undefined) update.duration        = input.duration;
+  if (input.difficulty      !== undefined) update.difficulty      = input.difficulty.trim();
+  if (input.questionSetType !== undefined) update.questionSetType = input.questionSetType.trim();
+
+  const assessment = await AssessmentModel.findOneAndUpdate(
+    { assessmentId, orgId },
+    { $set: update },
+    { new: true },
+  ).lean();
+
+  if (!assessment) throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
   return toAssessmentItem(assessment);
 };
 

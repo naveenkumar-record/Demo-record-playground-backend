@@ -8,8 +8,8 @@ import {
   listAssessmentsService,
   getAssessmentByIdService,
   createAssessmentService,
+  updateAssessmentService,
   updateKnowledgeAssessmentService,
-  updateCodingProblemsService,
   publishAssessmentService,
   toggleAssessmentActiveService,
   deleteAssessmentService,
@@ -62,6 +62,20 @@ export const createAssessment = asyncHandler(async (req: AuthenticatedRequest, r
   );
 });
 
+// PUT /assessments/:assessmentId
+export const updateAssessment = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) { unauthorized(res); return; }
+
+  const assessmentId      = req.params.assessmentId as string;
+  const { orgId, ...input } = req.body;
+
+  const assessment = await updateAssessmentService(req.user.userId, orgId, assessmentId, input);
+
+  res.status(HTTP_STATUS.OK).json(
+    apiResponse({ message: "Assessment updated successfully", data: { assessment } }),
+  );
+});
+
 // PUT /assessments/:assessmentId/sections
 export const updateSections = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) { unauthorized(res); return; }
@@ -75,22 +89,6 @@ export const updateSections = asyncHandler(async (req: AuthenticatedRequest, res
 
   res.status(HTTP_STATUS.OK).json(
     apiResponse({ message: "Knowledge assessment saved", data: { assessment } }),
-  );
-});
-
-// PUT /assessments/:assessmentId/coding
-export const updateCodingProblems = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  if (!req.user) { unauthorized(res); return; }
-
-  const assessmentId = req.params.assessmentId as string;
-  const { orgId, codingProblems } = req.body;
-
-  const assessment = await updateCodingProblemsService(
-    req.user.userId, orgId, assessmentId, codingProblems,
-  );
-
-  res.status(HTTP_STATUS.OK).json(
-    apiResponse({ message: "Skill assessment saved", data: { assessment } }),
   );
 });
 

@@ -27,28 +27,6 @@ export type AssessmentSection = {
   questions:         SectionQuestion[];
 };
 
-// ── Skill Assessment ──────────────────────────────────────────────────────────
-
-export type TestCase = {
-  input:          string;
-  expectedOutput: string;
-  explanation:    string;
-};
-
-export type CodingProblem = {
-  problemId:           string;
-  title:               string;
-  marks:               number;
-  allowedLanguages:    string[];
-  problemStatement:    string;
-  sampleInput:         string;
-  sampleOutput:        string;
-  solutionLanguage:    string;
-  solutionCode:        string;
-  solutionExplanation: string;
-  testCases:           TestCase[];
-};
-
 // ── Legacy simple questions (kept for backward compat) ────────────────────────
 
 export type QuestionType = "multiple_choice" | "short_answer" | "essay" | "true_false";
@@ -89,8 +67,6 @@ export type AssessmentDocument = {
   difficulty:      string;
   // Knowledge Assessment sections
   sections:        AssessmentSection[];
-  // Skill Assessment coding problems
-  codingProblems:  CodingProblem[];
   createdAt:       Date;
   updatedAt:       Date;
 };
@@ -126,32 +102,6 @@ const sectionSchema = new Schema(
   { _id: false },
 );
 
-const testCaseSchema = new Schema(
-  {
-    input:          { type: String, default: "" },
-    expectedOutput: { type: String, default: "" },
-    explanation:    { type: String, default: "" },
-  },
-  { _id: false },
-);
-
-const codingProblemSchema = new Schema(
-  {
-    problemId:           { type: String, default: () => `prob_${crypto.randomBytes(6).toString("hex")}` },
-    title:               { type: String, default: "", trim: true },
-    marks:               { type: Number, default: 1, min: 0 },
-    allowedLanguages:    { type: [String], default: ["Python"] },
-    problemStatement:    { type: String, default: "" },
-    sampleInput:         { type: String, default: "" },
-    sampleOutput:        { type: String, default: "" },
-    solutionLanguage:    { type: String, default: "Python" },
-    solutionCode:        { type: String, default: "" },
-    solutionExplanation: { type: String, default: "" },
-    testCases:           { type: [testCaseSchema], default: [] },
-  },
-  { _id: false },
-);
-
 const assessmentSchema = new Schema<AssessmentDocument>(
   {
     assessmentId: {
@@ -181,9 +131,7 @@ const assessmentSchema = new Schema<AssessmentDocument>(
     duration:        { type: Number, default: 75, min: 0 },
     difficulty:      { type: String, default: "", trim: true },
     // Knowledge Assessment
-    sections:       { type: [sectionSchema],       default: [] },
-    // Skill Assessment
-    codingProblems: { type: [codingProblemSchema], default: [] },
+    sections: { type: [sectionSchema], default: [] },
   },
   { timestamps: true, collection: "whitecollar_assessments" },
 );
