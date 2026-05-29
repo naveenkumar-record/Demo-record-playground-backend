@@ -1,0 +1,39 @@
+import { z } from "zod";
+
+const candidateSchema = z.object({
+  name:  z.string().trim().min(1, "Candidate name is required").max(150),
+  email: z.string().trim().email("Invalid email").max(150),
+});
+
+export const assignmentValidation = {
+  // POST /:assessmentId/assign
+  create: z.object({
+    params: z.object({ assessmentId: z.string().min(1) }),
+    body: z.object({
+      orgId:      z.string().min(1, "Organization ID is required"),
+      batchName:  z.string().trim().min(1, "Batch name is required").max(150),
+      tag:        z.string().trim().max(80).default(""),
+      candidates: z.array(candidateSchema).min(1, "At least one candidate is required").max(500),
+    }),
+  }),
+
+  // GET /assignments?orgId=xxx  (org-wide)
+  listOrg: z.object({
+    query: z.object({ orgId: z.string().min(1, "Organization ID is required") }),
+  }),
+
+  // GET /:assessmentId/assignments
+  list: z.object({
+    params: z.object({ assessmentId: z.string().min(1) }),
+    query:  z.object({ orgId: z.string().min(1, "Organization ID is required") }),
+  }),
+
+  // POST /:assessmentId/assign/check  (preview duplicates)
+  check: z.object({
+    params: z.object({ assessmentId: z.string().min(1) }),
+    body: z.object({
+      orgId:  z.string().min(1),
+      emails: z.array(z.string().email()).min(1).max(500),
+    }),
+  }),
+};

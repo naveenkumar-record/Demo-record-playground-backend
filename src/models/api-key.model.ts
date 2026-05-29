@@ -30,7 +30,7 @@ const apiKeySchema = new Schema<ApiKeyDocument>(
     verifiedProfiles: { type: Number, default: 0 },
     totalRequests: { type: String, default: "0" },
   },
-  { timestamps: true, collection: "record_studio_api_keys" },
+  { timestamps: true, collection: "whitecollar_api_keys" },
 );
 
-export const ApiKeyModel = model<ApiKeyDocument>("ApiKey", apiKeySchema);
+export const ApiKeyModel = model<ApiKeyDocument>("whitecollar_api_keys", apiKeySchema);

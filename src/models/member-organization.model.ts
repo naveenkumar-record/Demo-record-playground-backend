@@ -104,7 +104,7 @@ const memberOrganizationSchema = new Schema<MemberOrganizationDocument>(
   },
   {
     timestamps: true,
-    collection: "record_studio_users_organization",
+    collection: "whitecollar_users_organization",
   },
 );
 

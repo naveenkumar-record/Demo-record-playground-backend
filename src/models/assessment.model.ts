@@ -1,0 +1,141 @@
+import crypto from "crypto";
+import { Schema, model } from "mongoose";
+
+export type AssessmentCreationMethod = "ai" | "custom";
+
+// ── Knowledge Assessment ──────────────────────────────────────────────────────
+
+export type SectionType = "single_choice" | "short_answer" | "long_answer" | "true_false";
+
+export type SectionAnswer = {
+  answerId:   string;
+  answerText: string;
+  isCorrect:  boolean;
+};
+
+export type SectionQuestion = {
+  questionId:   string;
+  questionText: string;
+  marks:        number;
+  answers:      SectionAnswer[];
+};
+
+export type AssessmentSection = {
+  sectionId:         string;
+  sectionType:       SectionType;
+  pointsPerQuestion: number;
+  questions:         SectionQuestion[];
+};
+
+// ── Legacy simple questions (kept for backward compat) ────────────────────────
+
+export type QuestionType = "multiple_choice" | "short_answer" | "essay" | "true_false";
+
+export type AssessmentQuestion = {
+  questionText:  string;
+  questionType:  QuestionType;
+  options:       string[];
+  correctAnswer: string;
+  marks:         number;
+};
+
+// ── Document type ─────────────────────────────────────────────────────────────
+
+export type AssessmentDocument = {
+  assessmentId:    string;
+  orgId:           string;
+  userId:          string;
+  name:            string;
+  assessmentType:  string;
+  description:     string;
+  mode:            "test" | "live";
+  projectId:       string;
+  isActive:        boolean;
+  isPublished:     boolean;
+  creationMethod:  AssessmentCreationMethod;
+  // Job Details
+  jobTitle:        string;
+  jobDescription:  string;
+  roleType:        string;
+  experienceRange: string;
+  skills:          string[];
+  // Question Preferences (AI)
+  questionSetType: string;
+  totalMarks:      number;
+  passMarks:       number;
+  duration:        number;
+  difficulty:      string;
+  // Knowledge Assessment sections
+  sections:        AssessmentSection[];
+  createdAt:       Date;
+  updatedAt:       Date;
+};
+
+// ── Schema ────────────────────────────────────────────────────────────────────
+
+const answerSchema = new Schema(
+  {
+    answerId:   { type: String, default: () => `ans_${crypto.randomBytes(6).toString("hex")}` },
+    answerText: { type: String, default: "", trim: true },
+    isCorrect:  { type: Boolean, default: false },
+  },
+  { _id: false },
+);
+
+const questionSchema = new Schema(
+  {
+    questionId:   { type: String, default: () => `q_${crypto.randomBytes(6).toString("hex")}` },
+    questionText: { type: String, default: "", trim: true },
+    marks:        { type: Number, default: 1, min: 0 },
+    answers:      { type: [answerSchema], default: [] },
+  },
+  { _id: false },
+);
+
+const sectionSchema = new Schema(
+  {
+    sectionId:         { type: String, default: () => `sec_${crypto.randomBytes(6).toString("hex")}` },
+    sectionType:       { type: String, enum: ["single_choice", "short_answer", "long_answer", "true_false"], required: true },
+    pointsPerQuestion: { type: Number, default: 1, min: 0 },
+    questions:         { type: [questionSchema], default: [] },
+  },
+  { _id: false },
+);
+
+const assessmentSchema = new Schema<AssessmentDocument>(
+  {
+    assessmentId: {
+      type: String, required: true, unique: true, immutable: true,
+      default: () => `asmnt_${crypto.randomBytes(10).toString("hex")}`,
+    },
+    orgId:      { type: String, required: true, trim: true, index: true },
+    userId:     { type: String, required: true, trim: true, index: true },
+    name:       { type: String, required: true, trim: true },
+    assessmentType:  { type: String, default: "", trim: true },
+    description:     { type: String, default: "", trim: true },
+    mode:            { type: String, enum: ["test", "live"], required: true, default: "test" },
+    projectId:       { type: String, default: "", trim: true, index: true },
+    isActive:        { type: Boolean, required: true, default: true },
+    isPublished:     { type: Boolean, required: true, default: false },
+    creationMethod:  { type: String, enum: ["ai", "custom"], required: true, default: "custom" },
+    // Job Details
+    jobTitle:        { type: String, default: "", trim: true },
+    jobDescription:  { type: String, default: "", trim: true },
+    roleType:        { type: String, default: "", trim: true },
+    experienceRange: { type: String, default: "", trim: true },
+    skills:          { type: [String], default: [] },
+    // Question Preferences (AI)
+    questionSetType: { type: String, default: "", trim: true },
+    totalMarks:      { type: Number, default: 100, min: 0 },
+    passMarks:       { type: Number, default: 65, min: 0 },
+    duration:        { type: Number, default: 75, min: 0 },
+    difficulty:      { type: String, default: "", trim: true },
+    // Knowledge Assessment
+    sections: { type: [sectionSchema], default: [] },
+  },
+  { timestamps: true, collection: "whitecollar_assessments" },
+);
+
+assessmentSchema.index({ orgId: 1, name: 1 });
+
+export const AssessmentModel = model<AssessmentDocument>("Assessment", assessmentSchema);

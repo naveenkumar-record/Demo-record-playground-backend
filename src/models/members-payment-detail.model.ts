@@ -24,7 +24,7 @@ const membersPaymentDetailSchema = new Schema<MembersPaymentDetailDocument>(
     amount: { type: Number, required: true },
     paidAt: { type: Date, required: true },
   },
-  { timestamps: true, collection: "record_studio_users_payment_details" },
+  { timestamps: true, collection: "whitecollar_users_payment_details" },
 );
 
 export const MembersPaymentDetailModel = model<MembersPaymentDetailDocument>(

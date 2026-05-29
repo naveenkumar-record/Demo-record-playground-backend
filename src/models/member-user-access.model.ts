@@ -42,7 +42,7 @@ const memberUserAccessSchema = new Schema<MemberUserAccessDocument>(
   },
   {
     timestamps: true,
-    collection: "record_studio_users_access",
+    collection: "whitecollar_users_access",
   },
 );
 

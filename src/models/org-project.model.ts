@@ -38,7 +38,7 @@ const orgProjectSchema = new Schema<OrgProjectDocument>(
   },
   {
     timestamps: true,
-    collection: "record_studio_org_projects",
+    collection: "whitecollar_org_projects",
   },
 );
 
