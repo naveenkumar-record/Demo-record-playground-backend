@@ -7,7 +7,8 @@ import { MemberUserAccessModel } from "../models/member-user-access.model";
 import { ApiError } from "../utils/api-error";
 import { HTTP_STATUS } from "../constants/http.constants";
 import { env } from "../config/env";
-import { sendWhatsAppVerificationTemplate } from "./whatsapp.service";
+import { logger } from "../utils/logger";
+import { sendWhatsAppVerificationInitiator } from "./whatsapp.service";
 
 
 type RequesterRole = "owner" | "superadmin" | "reader";
@@ -70,12 +71,15 @@ export type CreateWorkflowInput = {
   jobTitle?: string;
   roleType?: string;
   experienceRange?: string;
+  salary?: string;
+  location?: string;
   jobDescription?: string;
   startMessage?: string;
   completionMessage?: string;
   skillIds: string[];
   verificationMethod: WorkflowVerificationMethod;
   mode?: "test" | "live";
+  language?: string;
   projectId?: string;
 };
 
@@ -231,12 +235,15 @@ export const createWorkflowService = async (
     jobTitle: input.jobTitle?.trim() ?? "",
     roleType: input.roleType?.trim() ?? "",
     experienceRange: input.experienceRange?.trim() ?? "",
+    salary: input.salary?.trim() ?? "",
+    location: input.location?.trim() ?? "",
     jobDescription: input.jobDescription ?? "",
     startMessage: "Record Technology Labs has sent the link for your skill verification process. Kindly click on the link below and proceed with the verification to showcase and prove your skills successfully.",
     completionMessage: "You're all set! We'll review your information and reach out shortly.",
     skillIds: input.skillIds,
     verificationMethod: input.verificationMethod,
     mode: input.mode ?? "test",
+    language: input.language ?? "tamil",
     projectId: input.projectId?.trim() ?? "",
   });
 
@@ -247,6 +254,7 @@ export const createWorkflowCandidatesService = async (
   userId: string,
   workflowId: string,
   candidates: CreateWorkflowCandidateInput[],
+  languageOverride?: string,
 ) => {
   const workflow = await WorkflowModel.findOne({ workflowId });
   if (!workflow) {
@@ -277,6 +285,7 @@ export const createWorkflowCandidatesService = async (
       name,
       phoneNumber,
       role: candidate.role?.trim() ?? "",
+      language: languageOverride ?? workflow.language ?? "english",
       verificationLink: buildVerificationLink(workflowId, candidateId),
     };
   });
@@ -291,46 +300,139 @@ export const createWorkflowCandidatesService = async (
     throw error;
   }
 
-  const results = await mapWithConcurrency(created, WHATSAPP_SEND_CONCURRENCY, async (doc) => {
+  // ── Fire WhatsApp sends in the background ──────────────────────────────
+  // The API returns 201 immediately after the DB insert.
+  // WhatsApp delivery runs async — failures are written back to each candidate
+  // document so the admin can see which sends failed in the requests page.
+  void dispatchWhatsAppMessages(created, {
+    orgId: workflow.orgId,
+    jobTitle: workflow.jobTitle ?? "",
+    location: workflow.location ?? "",
+    experienceRange: workflow.experienceRange ?? "",
+    language: languageOverride ?? workflow.language ?? "english",
+  }).catch((err: unknown) => {
+    logger.error("dispatchWhatsAppMessages: unexpected top-level crash", {
+      workflowId,
+      candidateCount: created.length,
+      error: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : undefined,
+    });
+  });
+
+  return {
+    candidates: created,
+    // deliveryFailures is always 0 at response time (sends are in background).
+    // The requests page shows real delivery status from the DB.
+    deliveryFailures: 0,
+    deliveryError: null,
+  };
+};
+
+/**
+ * Sends the Tamil verification initiator template to a batch of candidates.
+ * Runs entirely in the background — the API has already responded 201 by the time
+ * this executes. Writes sentAt / deliveryError back to each candidate document.
+ *
+ * Template : v2_tamil_verification_initiator_blue_collar_defualt_message
+ * Variables: {{1}} name · {{2}} org · {{3}} job title · {{4}} location · {{5}} experience
+ * Button   : "ஆர்வமாக உள்ளேன்!" (index 0) — payload "YES:<candidateId>"
+ *
+ * The webhook (webhook.controller.ts) receives the button tap and sends the link.
+ * linkSentAt is therefore set by the webhook, NOT here.
+ */
+async function dispatchWhatsAppMessages(
+  candidates: Awaited<ReturnType<typeof WorkflowCandidateModel.insertMany>>,
+  workflowMeta: { orgId: string; jobTitle: string; location: string; experienceRange: string; language: string },
+): Promise<void> {
+  logger.info("dispatchWhatsAppMessages: starting batch", {
+    orgId: workflowMeta.orgId,
+    language: workflowMeta.language,
+    candidateCount: candidates.length,
+    jobTitle: workflowMeta.jobTitle,
+    location: workflowMeta.location,
+    experienceRange: workflowMeta.experienceRange,
+  });
+
+  // Fetch the organisation name once — used as {{2}} in the template for every candidate.
+  const orgDoc = await MemberOrganizationModel.findOne(
+    { orgId: workflowMeta.orgId },
+    { orgName: 1 },
+  ).lean();
+  const orgName = orgDoc?.orgName ?? "";
+
+  if (!orgDoc) {
+    logger.warn("dispatchWhatsAppMessages: org not found in DB — using empty org name", {
+      orgId: workflowMeta.orgId,
+    });
+  } else {
+    logger.info("dispatchWhatsAppMessages: org name resolved", { orgId: workflowMeta.orgId, orgName });
+  }
+
+  await mapWithConcurrency(candidates, WHATSAPP_SEND_CONCURRENCY, async (doc) => {
+    logger.info("dispatchWhatsAppMessages: sending to candidate", {
+      candidateId: doc.candidateId,
+      name: doc.name,
+      phoneNumber: doc.phoneNumber,
+    });
+
     try {
-      const whatsappMessageId = await sendWhatsAppVerificationTemplate({
+      const whatsappMessageId = await sendWhatsAppVerificationInitiator({
         to: doc.phoneNumber,
-        name: doc.name,
-        verificationLink: doc.verificationLink,
+        candidateName: doc.name,
+        orgName,
+        jobTitle: workflowMeta.jobTitle,
+        location: workflowMeta.location,
+        experienceRange: workflowMeta.experienceRange,
+        candidateId: doc.candidateId,
+        language: workflowMeta.language,
       });
 
-      const sentAt = new Date();
       await WorkflowCandidateModel.updateOne(
         { candidateId: doc.candidateId },
-        { $set: { whatsappMessageId, sentAt, deliveryError: "" } },
+        {
+          $set: {
+            whatsappMessageId,
+            sentAt: new Date(),
+            deliveryError: "",
+            // linkSentAt is set later by webhook.controller.ts when candidate taps YES
+          },
+        },
       );
-      doc.whatsappMessageId = whatsappMessageId;
-      doc.sentAt = sentAt;
-      doc.deliveryError = "";
-      return { ok: true, doc };
+
+      logger.info("dispatchWhatsAppMessages: candidate sent successfully", {
+        candidateId: doc.candidateId,
+        phoneNumber: doc.phoneNumber,
+        wamid: whatsappMessageId,
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : "WhatsApp send failed";
+      const stack   = error instanceof Error ? error.stack : undefined;
+
+      logger.error("dispatchWhatsAppMessages: send FAILED for candidate", {
+        candidateId: doc.candidateId,
+        name: doc.name,
+        phoneNumber: doc.phoneNumber,
+        error: message,
+        stack,
+      });
+
       await WorkflowCandidateModel.updateOne(
         { candidateId: doc.candidateId },
         { $set: { deliveryError: message, sentAt: null } },
-      );
-      doc.deliveryError = message;
-      doc.sentAt = null;
-      return { ok: false, doc, error: message };
+      ).catch((dbErr: unknown) => {
+        logger.error("dispatchWhatsAppMessages: also failed to write deliveryError to DB", {
+          candidateId: doc.candidateId,
+          dbError: dbErr instanceof Error ? dbErr.message : String(dbErr),
+        });
+      });
     }
   });
 
-  const failed = results.filter((result) => !result.ok);
-  if (failed.length > 0) {
-    const firstError = failed[0]?.error ?? "WhatsApp send failed";
-    throw new ApiError(
-      HTTP_STATUS.INTERNAL_SERVER_ERROR,
-      `${failed.length} WhatsApp message${failed.length === 1 ? "" : "s"} failed. First error: ${firstError}`,
-    );
-  }
-
-  return created;
-};
+  logger.info("dispatchWhatsAppMessages: batch complete", {
+    orgId: workflowMeta.orgId,
+    candidateCount: candidates.length,
+  });
+}
 
 const buildVerificationLink = (workflowId: string, candidateId: string) =>
   `${env.verificationBaseUrl}?workflowId=${encodeURIComponent(workflowId)}&candidateId=${encodeURIComponent(candidateId)}`;

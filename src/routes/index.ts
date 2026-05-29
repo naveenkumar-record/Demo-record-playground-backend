@@ -10,6 +10,7 @@ import billingRoutes     from "./billing.route";
 import orgProjectRoutes  from "./org-project.route";
 import externalRoutes    from "./external.route";
 import bluecollarRequestsRoutes from "./bluecollar-requests.route";
+import webhookRoutes from "./webhook.route";
 
 export const apiRoutes = Router();
 apiRoutes.use("/auth", authRouter);
@@ -22,3 +23,5 @@ apiRoutes.use("/billing", billingRoutes);
 apiRoutes.use("/projects", orgProjectRoutes);
 apiRoutes.use("/external", externalRoutes);
 apiRoutes.use("/bluecollar/requests", bluecollarRequestsRoutes);
+// No auth — Meta calls this directly from their servers
+apiRoutes.use("/webhooks", webhookRoutes);

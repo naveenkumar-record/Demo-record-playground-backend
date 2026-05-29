@@ -46,7 +46,15 @@ app.use(
 );
 
 app.use(morgan("dev"));
-app.use(express.json());
+app.use(
+  express.json({
+    // Capture the raw body buffer so the webhook controller can verify
+    // Meta's X-Hub-Signature-256 HMAC without a separate raw-body middleware.
+    verify: (req: express.Request & { rawBody?: Buffer }, _res, buf) => {
+      req.rawBody = buf;
+    },
+  }),
+);
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 

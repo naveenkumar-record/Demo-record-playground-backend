@@ -93,21 +93,32 @@ export const createWorkflowCandidates = asyncHandler(
   async (req: AuthenticatedRequest, res: Response) => {
     if (!req.user) { unauthorized(res); return; }
 
-    const { candidates } = req.body as {
+    const { candidates, language } = req.body as {
       candidates: { name: string; phoneNumber: string; role?: string }[];
+      language?: string;
     };
     const workflowId = String(req.params.workflowId);
 
-    const created = await createWorkflowCandidatesService(
+    const result = await createWorkflowCandidatesService(
       req.user.userId,
       workflowId,
       candidates,
+      language,
     );
+
+    const message =
+      result.deliveryFailures > 0
+        ? `Candidates saved, but ${result.deliveryFailures} WhatsApp message(s) failed to deliver. Check WHATSAPP_TEMPLATE_NAME / WHATSAPP_TEMPLATE_LANGUAGE in your .env.`
+        : "Verification requests sent successfully";
 
     res.status(HTTP_STATUS.CREATED).json(
       apiResponse({
-        message: "Verification requests sent successfully",
-        data: { candidates: created },
+        message,
+        data: {
+          candidates: result.candidates,
+          deliveryFailures: result.deliveryFailures,
+          deliveryError: result.deliveryError,
+        },
       }),
     );
   },

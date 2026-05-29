@@ -16,6 +16,10 @@ export type WorkflowCandidateDocument = {
   whatsappMessageId: string;
   deliveryError: string;
   sentAt: Date | null;
+  /** Set when the verification link is delivered — in direct mode same as sentAt,
+   *  in consent mode set after the candidate replies "Yes". */
+  linkSentAt: Date | null;
+  language: string;
   completedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -46,6 +50,8 @@ const workflowCandidateSchema = new Schema<WorkflowCandidateDocument>(
     whatsappMessageId: { type: String, default: "", trim: true },
     deliveryError: { type: String, default: "", trim: true },
     sentAt: { type: Date, default: null },
+    linkSentAt: { type: Date, default: null },
+    language: { type: String, default: "tamil", trim: true },
   },
   { timestamps: true, collection: "record_studio_workflow_candidates" },
 );
