@@ -59,7 +59,7 @@ const workflowSchema = new Schema<WorkflowDocument>(
     projectId: { type: String, default: "", trim: true, index: true },
     isActive: { type: Boolean, required: true, default: true },
   },
-  { timestamps: true, collection: "record_studio_workflows" },
+  { timestamps: true, collection: "whitecollar_workflows" },
 );
 
 workflowSchema.index({ orgId: 1, name: 1 });

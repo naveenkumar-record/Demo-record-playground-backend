@@ -51,7 +51,7 @@ const recordStudioRecordSchema = new Schema<RecordStudioRecordDocument>(
   },
   {
     timestamps: true,
-    collection: "record_studio_records",
+    collection: "whitecollar_records",
   }
 );
 
