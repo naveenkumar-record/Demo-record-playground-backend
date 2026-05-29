@@ -31,6 +31,12 @@ const LANGUAGE_CONFIG: Record<string, {
     replyTemplate: "v2_kannada_reply_verification_initiator_blue_collar_defualt_message",
     replyLanguageCode: "kn",
   },
+  hindi: {
+    initiatorTemplate: "v3_hindi_verification_initiator_blue_collar_defualt_message",
+    initiatorLanguageCode: "hi",
+    replyTemplate: "v2_hindi_reply_verification_initiator_blue_collar_defualt_message",
+    replyLanguageCode: "hi",
+  },
 };
 
 const DEFAULT_LANGUAGE = "tamil";
@@ -230,12 +236,13 @@ export const sendWhatsAppReplyTemplate = async ({
   const config = getLanguageConfig(language);
 
   // Meta URL button dynamic parameter = the portion of the URL after the base URL
-  // registered in the template. We pass the full query string part.
+  // registered in the template. We pass the query string INCLUDING the leading "?"
+  // so Meta builds: https://verification.userecord.io/verification + ?workflowId=xxx&candidateId=yyy
   let urlParam: string;
   try {
     const urlObj = new URL(verificationLink);
-    // e.g. "workflowId=wf_xxx&candidateId=yyy"
-    urlParam = urlObj.search.startsWith("?") ? urlObj.search.slice(1) : urlObj.search;
+    // e.g. "?workflowId=wf_xxx&candidateId=yyy"
+    urlParam = urlObj.search || "";
   } catch {
     // Fallback if URL parsing fails — pass full link
     urlParam = verificationLink;

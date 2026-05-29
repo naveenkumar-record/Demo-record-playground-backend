@@ -6,6 +6,8 @@ import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel } from "../models/member-user-access.model";
 import { ApiError } from "../utils/api-error";
 import { HTTP_STATUS } from "../constants/http.constants";
+import { sendWhatsAppVerificationInitiator } from "./whatsapp.service";
+import { logger } from "../utils/logger";
 
 // ── auth helper ────────────────────────────────────────────────────────────────
 
@@ -226,4 +228,162 @@ export const getRequestDetailService = async (
       : null,
     videos,
   };
+};
+
+// ── logs ───────────────────────────────────────────────────────────────────────
+
+export type WhatsAppDeliveryStatus = "link_delivered" | "sent" | "failed" | "queued";
+
+function mapWhatsAppStatus(candidate: {
+  whatsappMessageId: string;
+  deliveryError: string;
+  sentAt: Date | null;
+  linkSentAt: Date | null;
+}): WhatsAppDeliveryStatus {
+  if (candidate.linkSentAt) return "link_delivered";
+  if (candidate.deliveryError) return "failed";
+  if (candidate.whatsappMessageId) return "sent";
+  return "queued";
+}
+
+function parseDeliveryError(raw: string): string {
+  if (!raw) return "";
+  if (raw.includes("131026")) return "Not on WhatsApp";
+  if (raw.includes("470"))    return "User opted out";
+  // Trim to a readable length
+  return raw.length > 80 ? raw.slice(0, 80) + "…" : raw;
+}
+
+export type LogItem = {
+  candidateId: string;
+  candidateName: string;
+  phoneNumber: string;
+  role: string;
+  workflowId: string;
+  workflowName: string;
+  language: string;
+  whatsappStatus: WhatsAppDeliveryStatus;
+  deliveryError: string;
+  sentAt: Date | null;
+  linkSentAt: Date | null;
+  createdAt: Date;
+};
+
+export type LogListResult = {
+  logs: LogItem[];
+  pagination: { total: number; page: number; limit: number; totalPages: number };
+};
+
+export const listLogsService = async (
+  userId: string,
+  orgId: string,
+  page: number,
+  limit: number,
+  filters?: { workflowId?: string; whatsappStatus?: string },
+): Promise<LogListResult> => {
+  await resolveOrgAccess(userId, orgId);
+
+  const filter: Record<string, unknown> = { orgId };
+  if (filters?.workflowId) filter.workflowId = filters.workflowId;
+
+  const [total, candidates] = await Promise.all([
+    WorkflowCandidateModel.countDocuments(filter),
+    WorkflowCandidateModel.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .select("candidateId workflowId orgId name phoneNumber role language whatsappMessageId deliveryError sentAt linkSentAt createdAt")
+      .lean(),
+  ]);
+
+  if (candidates.length === 0) {
+    return { logs: [], pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) } };
+  }
+
+  // Fetch workflow names
+  const workflowIds = [...new Set(candidates.map((c) => c.workflowId))];
+  const workflows = await WorkflowModel.find(
+    { workflowId: { $in: workflowIds } },
+    { _id: 0, workflowId: 1, name: 1 },
+  ).lean();
+  const workflowNameById = new Map(workflows.map((w) => [w.workflowId, w.name]));
+
+  let logs: LogItem[] = candidates.map((c) => ({
+    candidateId:   c.candidateId,
+    candidateName: c.name,
+    phoneNumber:   c.phoneNumber,
+    role:          c.role || "",
+    workflowId:    c.workflowId,
+    workflowName:  workflowNameById.get(c.workflowId) || c.workflowId,
+    language:      c.language || "english",
+    whatsappStatus: mapWhatsAppStatus(c),
+    deliveryError:  parseDeliveryError(c.deliveryError || ""),
+    sentAt:        c.sentAt,
+    linkSentAt:    c.linkSentAt,
+    createdAt:     c.createdAt,
+  }));
+
+  // Optional client-side WhatsApp status filter
+  if (filters?.whatsappStatus) {
+    logs = logs.filter((l) => l.whatsappStatus === filters.whatsappStatus);
+  }
+
+  return { logs, pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) } };
+};
+
+// ── resend ─────────────────────────────────────────────────────────────────────
+
+export const resendCandidateService = async (
+  userId: string,
+  candidateId: string,
+): Promise<{ wamid: string }> => {
+  const candidate = await WorkflowCandidateModel.findOne({ candidateId }).lean();
+  if (!candidate) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Candidate not found");
+  }
+
+  await resolveOrgAccess(userId, candidate.orgId);
+
+  // Fetch workflow details for the message template params
+  const workflow = await WorkflowModel.findOne(
+    { workflowId: candidate.workflowId },
+    { _id: 0, jobTitle: 1, location: 1, experienceRange: 1 },
+  ).lean();
+
+  // Fetch org name for the message
+  const org = await MemberOrganizationModel.findOne(
+    { orgId: candidate.orgId },
+    { _id: 0, orgName: 1 },
+  ).lean();
+
+  const language = candidate.language || "english";
+
+  logger.info("Resending WhatsApp initiator", { candidateId, phoneNumber: candidate.phoneNumber, language });
+
+  const wamid = await sendWhatsAppVerificationInitiator({
+    to:              candidate.phoneNumber,
+    candidateName:   candidate.name,
+    orgName:         org?.orgName        || "Company",
+    jobTitle:        workflow?.jobTitle   || "the role",
+    location:        workflow?.location   || "Not specified",
+    experienceRange: workflow?.experienceRange || "Not specified",
+    candidateId:     candidate.candidateId,
+    language,
+  });
+
+  // Reset delivery fields so the webhook can process the reply fresh
+  await WorkflowCandidateModel.updateOne(
+    { candidateId },
+    {
+      $set: {
+        whatsappMessageId: wamid,
+        deliveryError: "",
+        sentAt: new Date(),
+        linkSentAt: null,
+      },
+    },
+  );
+
+  logger.info("Resend successful", { candidateId, wamid });
+  return { wamid };
 };
