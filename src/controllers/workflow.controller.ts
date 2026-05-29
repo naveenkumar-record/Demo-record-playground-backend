@@ -59,8 +59,8 @@ export const searchWorkflowSkills = asyncHandler(
     }
 
     const trimmed = q.trim();
-    if (trimmed.length < 2) {
-      throw new ApiError(HTTP_STATUS.BAD_REQUEST, "Search query must be at least 2 characters");
+    if (trimmed.length < 1) {
+      throw new ApiError(HTTP_STATUS.BAD_REQUEST, "Search query must be at least 1 character");
     }
     if (trimmed.length > 100) {
       throw new ApiError(HTTP_STATUS.BAD_REQUEST, "Search query must be under 100 characters");
