@@ -8,6 +8,8 @@ import { ApiError } from "../utils/api-error";
 import {
   listRequestsService,
   getRequestDetailService,
+  listLogsService,
+  resendCandidateService,
 } from "../services/bluecollar-requests.service";
 
 const unauthorized = (res: Response) =>
@@ -63,6 +65,54 @@ export const getRequestDetail = asyncHandler(
 
     res.status(HTTP_STATUS.OK).json(
       apiResponse({ message: "Request detail fetched successfully", data: detail }),
+    );
+  },
+);
+
+/**
+ * GET /bluecollar/logs?orgId=xxx&page=1&limit=20&workflowId=xxx&whatsappStatus=failed
+ */
+export const listLogs = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!req.user) { unauthorized(res); return; }
+
+    const orgId = req.query.orgId as string;
+    if (!orgId?.trim()) {
+      throw new ApiError(HTTP_STATUS.BAD_REQUEST, "orgId is required");
+    }
+
+    const page           = Math.max(1, parseInt((req.query.page  as string) || "1",  10));
+    const limit          = Math.min(50, Math.max(1, parseInt((req.query.limit as string) || "20", 10)));
+    const workflowId     = req.query.workflowId     as string | undefined;
+    const whatsappStatus = req.query.whatsappStatus as string | undefined;
+
+    const result = await listLogsService(req.user.userId, orgId, page, limit, {
+      workflowId:     workflowId?.trim()     || undefined,
+      whatsappStatus: whatsappStatus?.trim() || undefined,
+    });
+
+    res.status(HTTP_STATUS.OK).json(
+      apiResponse({ message: "Logs fetched successfully", data: result }),
+    );
+  },
+);
+
+/**
+ * POST /bluecollar/logs/:candidateId/resend
+ */
+export const resendLog = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!req.user) { unauthorized(res); return; }
+
+    const candidateId = String(req.params.candidateId || "").trim();
+    if (!candidateId) {
+      throw new ApiError(HTTP_STATUS.BAD_REQUEST, "candidateId is required");
+    }
+
+    const result = await resendCandidateService(req.user.userId, candidateId);
+
+    res.status(HTTP_STATUS.OK).json(
+      apiResponse({ message: "WhatsApp message resent successfully", data: result }),
     );
   },
 );
