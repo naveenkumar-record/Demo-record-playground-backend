@@ -2,6 +2,7 @@ import {
   AssessmentModel,
   AssessmentCreationMethod,
   AssessmentSection,
+  CodingProblem,
 } from "../models/assessment.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel }   from "../models/member-user-access.model";
@@ -46,6 +47,8 @@ export type AssessmentItem = {
   difficulty:      string;
   // Knowledge Assessment sections
   sections:        AssessmentSection[];
+  // Skill Assessment coding problems
+  codingProblems:  CodingProblem[];
   createdAt:       Date;
   updatedAt:       Date;
 };
@@ -98,6 +101,7 @@ const toAssessmentItem = (doc: any): AssessmentItem => ({
   duration:        doc.duration,
   difficulty:      doc.difficulty,
   sections:        doc.sections        ?? [],
+  codingProblems:  doc.codingProblems  ?? [],
   createdAt:       doc.createdAt,
   updatedAt:       doc.updatedAt,
 });
@@ -253,6 +257,9 @@ export type UpdateAssessmentInput = {
   passMarks?:       number;
   duration?:        number;
   difficulty?:      string;
+  sections?:        AssessmentSection[];
+  codingProblems?:  CodingProblem[];
+  isPublished?:     boolean;
 };
 
 export const updateAssessmentService = async (
@@ -276,6 +283,9 @@ export const updateAssessmentService = async (
   if (input.duration        !== undefined) update.duration        = input.duration;
   if (input.difficulty      !== undefined) update.difficulty      = input.difficulty.trim();
   if (input.questionSetType !== undefined) update.questionSetType = input.questionSetType.trim();
+  if (input.sections        !== undefined) update.sections        = input.sections;
+  if (input.codingProblems  !== undefined) update.codingProblems  = input.codingProblems;
+  if (input.isPublished     !== undefined) update.isPublished     = input.isPublished;
 
   const assessment = await AssessmentModel.findOneAndUpdate(
     { assessmentId, orgId },

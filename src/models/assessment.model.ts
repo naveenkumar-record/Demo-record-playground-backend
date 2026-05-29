@@ -39,6 +39,28 @@ export type AssessmentQuestion = {
   marks:         number;
 };
 
+// ── Skill Assessment ──────────────────────────────────────────────────────────
+
+export type TestCase = {
+  input:          string;
+  expectedOutput: string;
+  explanation:    string;
+};
+
+export type CodingProblem = {
+  problemId:           string;
+  title:               string;
+  marks:               number;
+  allowedLanguages:    string[];
+  problemStatement:    string;
+  sampleInput:         string;
+  sampleOutput:        string;
+  solutionLanguage:    string;
+  solutionCode:        string;
+  solutionExplanation: string;
+  testCases:           TestCase[];
+};
+
 // ── Document type ─────────────────────────────────────────────────────────────
 
 export type AssessmentDocument = {
@@ -67,6 +89,8 @@ export type AssessmentDocument = {
   difficulty:      string;
   // Knowledge Assessment sections
   sections:        AssessmentSection[];
+  // Skill Assessment coding problems
+  codingProblems:  CodingProblem[];
   createdAt:       Date;
   updatedAt:       Date;
 };
@@ -102,6 +126,32 @@ const sectionSchema = new Schema(
   { _id: false },
 );
 
+const testCaseSchema = new Schema(
+  {
+    input:          { type: String, default: "", trim: true },
+    expectedOutput: { type: String, default: "", trim: true },
+    explanation:    { type: String, default: "", trim: true },
+  },
+  { _id: false },
+);
+
+const codingProblemSchema = new Schema(
+  {
+    problemId:           { type: String, default: () => `prob_${crypto.randomBytes(6).toString("hex")}` },
+    title:               { type: String, default: "", trim: true },
+    marks:               { type: Number, default: 1, min: 0 },
+    allowedLanguages:    { type: [String], default: [] },
+    problemStatement:    { type: String, default: "", trim: true },
+    sampleInput:         { type: String, default: "", trim: true },
+    sampleOutput:        { type: String, default: "", trim: true },
+    solutionLanguage:    { type: String, default: "Python", trim: true },
+    solutionCode:        { type: String, default: "", trim: true },
+    solutionExplanation: { type: String, default: "", trim: true },
+    testCases:           { type: [testCaseSchema], default: [] },
+  },
+  { _id: false },
+);
+
 const assessmentSchema = new Schema<AssessmentDocument>(
   {
     assessmentId: {
@@ -131,7 +181,9 @@ const assessmentSchema = new Schema<AssessmentDocument>(
     duration:        { type: Number, default: 75, min: 0 },
     difficulty:      { type: String, default: "", trim: true },
     // Knowledge Assessment
-    sections: { type: [sectionSchema], default: [] },
+    sections:       { type: [sectionSchema],       default: [] },
+    // Skill Assessment
+    codingProblems: { type: [codingProblemSchema], default: [] },
   },
   { timestamps: true, collection: "whitecollar_assessments" },
 );

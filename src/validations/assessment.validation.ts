@@ -22,6 +22,26 @@ const sectionSchema = z.object({
   questions:         z.array(questionSchema).max(200).default([]),
 });
 
+const testCaseSchema = z.object({
+  input:          z.string().max(2000).default(""),
+  expectedOutput: z.string().max(2000).default(""),
+  explanation:    z.string().max(500).default(""),
+});
+
+const codingProblemSchema = z.object({
+  problemId:           z.string().optional(),
+  title:               z.string().max(300).default(""),
+  marks:               z.number().min(0).default(1),
+  allowedLanguages:    z.array(z.string()).default([]),
+  problemStatement:    z.string().max(10000).default(""),
+  sampleInput:         z.string().max(2000).default(""),
+  sampleOutput:        z.string().max(2000).default(""),
+  solutionLanguage:    z.string().max(50).default("Python"),
+  solutionCode:        z.string().max(20000).default(""),
+  solutionExplanation: z.string().max(5000).default(""),
+  testCases:           z.array(testCaseSchema).max(50).default([]),
+});
+
 export const assessmentValidation = {
   list: z.object({
     query: orgIdQuery.extend({
@@ -89,6 +109,9 @@ export const assessmentValidation = {
       passMarks:       z.number().min(0).optional(),
       duration:        z.number().min(0).optional(),
       difficulty:      z.string().trim().max(30).optional(),
+      sections:        z.array(sectionSchema).max(20).optional(),
+      codingProblems:  z.array(codingProblemSchema).max(20).optional(),
+      isPublished:     z.boolean().optional(),
     }),
   }),
 
