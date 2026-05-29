@@ -4,6 +4,7 @@ import { validate } from "../middlewares/validate.middleware";
 import { workflowValidation } from "../validations/workflow.validation";
 import {
   createWorkflow,
+  createWorkflowCandidates,
   listWorkflowSkills,
   listWorkflows,
   searchWorkflowSkills,
@@ -19,5 +20,10 @@ router.get("/", validate(workflowValidation.list), listWorkflows);
 router.get("/skills/search", searchWorkflowSkills);
 router.get("/skills", listWorkflowSkills);
 router.post("/", validate(workflowValidation.create), createWorkflow);
+router.post(
+  "/:workflowId/candidates",
+  validate(workflowValidation.createCandidates),
+  createWorkflowCandidates,
+);
 
 export default router;

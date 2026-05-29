@@ -6,6 +6,7 @@ import { HTTP_STATUS } from "../constants/http.constants";
 import { AUTH_MESSAGES } from "../constants/auth.constants";
 import { ApiError } from "../utils/api-error";
 import {
+  createWorkflowCandidatesService,
   createWorkflowService,
   listWorkflowSkillsService,
   listWorkflowsService,
@@ -84,6 +85,41 @@ export const createWorkflow = asyncHandler(
 
     res.status(HTTP_STATUS.CREATED).json(
       apiResponse({ message: "Workflow created successfully", data: { workflow } }),
+    );
+  },
+);
+
+export const createWorkflowCandidates = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!req.user) { unauthorized(res); return; }
+
+    const { candidates, language } = req.body as {
+      candidates: { name: string; phoneNumber: string; role?: string }[];
+      language?: string;
+    };
+    const workflowId = String(req.params.workflowId);
+
+    const result = await createWorkflowCandidatesService(
+      req.user.userId,
+      workflowId,
+      candidates,
+      language,
+    );
+
+    const message =
+      result.deliveryFailures > 0
+        ? `Candidates saved, but ${result.deliveryFailures} WhatsApp message(s) failed to deliver. Check WHATSAPP_TEMPLATE_NAME / WHATSAPP_TEMPLATE_LANGUAGE in your .env.`
+        : "Verification requests sent successfully";
+
+    res.status(HTTP_STATUS.CREATED).json(
+      apiResponse({
+        message,
+        data: {
+          candidates: result.candidates,
+          deliveryFailures: result.deliveryFailures,
+          deliveryError: result.deliveryError,
+        },
+      }),
     );
   },
 );

@@ -49,4 +49,17 @@ export const env = {
   cloudinaryCloudName: process.env.CLOUDINARY_CLOUD_NAME,
   cloudinaryApiKey: process.env.CLOUDINARY_API_KEY,
   cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET,
+
+  whatsappPhoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID,
+  whatsappAccessToken: process.env.WHATSAPP_ACCESS_TOKEN,
+  /** From Meta App Dashboard → Basic Settings → App Secret.
+   *  Used to verify X-Hub-Signature-256 on incoming webhooks. */
+  whatsappAppSecret: process.env.WHATSAPP_APP_SECRET ?? "",
+  /** Template name for the initiator message sent to candidates.
+   *  Must be approved in Meta Business Manager. */
+  whatsappTemplateName: process.env.WHATSAPP_TEMPLATE_NAME ?? "v2_tamil_verification_initiator_blue_collar_defualt_message",
+  whatsappTemplateLanguage: process.env.WHATSAPP_TEMPLATE_LANGUAGE ?? "ta",
+  /** Verify token — paste this in Meta > Webhooks > Verify Token field. */
+  whatsappWebhookVerifyToken: process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ?? "record_webhook_verify_2024",
+  verificationBaseUrl: process.env.VERIFICATION_BASE_URL ?? "http://localhost:3000",
 };
