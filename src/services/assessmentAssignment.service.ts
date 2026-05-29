@@ -110,7 +110,7 @@ export const createAssignmentService = async (payload: {
     if (assessment) {
       await Promise.allSettled(
         candidateRecords.map((candidate) => {
-          const assessmentUrl = `${env.clientUrl}/assessment/${payload.assessmentId}?candidateId=${candidate.candidateId}`;
+          const assessmentUrl = `${env.clientUrl}/assessment/${payload.assessmentId}`;
           const html = assessmentInviteTemplate({
             candidateName:  candidate.name,
             assessmentName: assessment.name,
