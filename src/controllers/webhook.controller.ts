@@ -1,10 +1,10 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import type { Request, Response } from "express";
-import mongoose from "mongoose";
 import { env } from "../config/env";
 import { logger } from "../utils/logger";
 import { sendWhatsAppReplyTemplate } from "../services/whatsapp.service";
 import { MemberOrganizationModel } from "../models/member-organization.model";
+import { WorkflowCandidateModel } from "../models/workflow-candidate.model";
 
 // ---------------------------------------------------------------------------
 // Type augmentation — express.json verify() stores raw body here
@@ -18,52 +18,60 @@ interface RawBodyRequest extends Request {
 // Meta calls this once during webhook setup to verify ownership.
 // ---------------------------------------------------------------------------
 export function verifyWebhook(req: Request, res: Response): void {
-  const mode = req.query["hub.mode"];
-  const token = req.query["hub.verify_token"];
+  const mode      = req.query["hub.mode"];
+  const token     = req.query["hub.verify_token"];
   const challenge = req.query["hub.challenge"];
 
+  logger.info("Webhook: verification request received", { mode, token, challenge });
+
   if (mode === "subscribe" && token === env.whatsappWebhookVerifyToken) {
-    logger.info("WhatsApp webhook verified");
-    res.status(200).send(challenge);
+    logger.info("Webhook: verified successfully");
+    // Must respond with the challenge as plain text/string
+    res.status(200).send(String(challenge));
     return;
   }
 
-  logger.warn("WhatsApp webhook verification failed", { mode, token });
+  logger.warn("Webhook: verification FAILED — token mismatch or wrong mode", {
+    receivedToken: token,
+    expectedToken: env.whatsappWebhookVerifyToken,
+    mode,
+  });
   res.status(403).json({ error: "Forbidden" });
 }
 
 // ---------------------------------------------------------------------------
 // POST /api/v1/webhooks/whatsapp
-// Optimised for scale:
-//   1. Verify Meta HMAC signature  → reject fakes instantly, no DB hit
-//   2. Respond 200 immediately     → Meta never retries
-//   3. Redis SETNX idempotency    → skip if same message already processed
-//   4. Atomic MongoDB claim        → prevents duplicate sends across instances
 // ---------------------------------------------------------------------------
 export function receiveWebhook(req: RawBodyRequest, res: Response): void {
-  // ── 1. Signature verification ──────────────────────────────────────────
-  // Reject forged / flood requests before touching the DB.
-  // Only skip if WHATSAPP_APP_SECRET is not yet configured (dev mode).
-  if (env.whatsappAppSecret && req.rawBody) {
-    const signature = req.headers["x-hub-signature-256"] as string | undefined;
-    if (!signature || !isValidMetaSignature(req.rawBody, signature)) {
-      logger.warn("Webhook: invalid Meta signature — request rejected");
-      res.status(403).json({ error: "Invalid signature" });
-      return;
+  // ── 1. Signature verification (only if app secret is configured) ───────
+  if (env.whatsappAppSecret) {
+    if (!req.rawBody) {
+      logger.warn("Webhook: rawBody missing — cannot verify signature, skipping check");
+    } else {
+      const signature = req.headers["x-hub-signature-256"] as string | undefined;
+      if (!signature) {
+        logger.warn("Webhook: X-Hub-Signature-256 header missing");
+        res.status(403).json({ error: "Missing signature" });
+        return;
+      }
+      if (!isValidMetaSignature(req.rawBody, signature)) {
+        logger.warn("Webhook: invalid Meta signature — request rejected");
+        res.status(403).json({ error: "Invalid signature" });
+        return;
+      }
     }
   }
 
-  // ── 2. Respond 200 immediately ─────────────────────────────────────────
+  // ── 2. Respond 200 immediately so Meta never retries ──────────────────
   res.status(200).json({ status: "ok" });
 
-  // ── 3 & 4 processed asynchronously ────────────────────────────────────
-  logger.info("Webhook: received payload", { body: JSON.stringify(req.body) });
+  // ── 3. Process asynchronously ──────────────────────────────────────────
+  logger.info("Webhook: payload received", { body: JSON.stringify(req.body) });
 
   void processWebhook(req.body).catch((err: unknown) => {
     logger.error("Webhook: async processing crashed", {
       error: err instanceof Error ? err.message : String(err),
       stack: err instanceof Error ? err.stack : undefined,
-      body: JSON.stringify(req.body),
     });
   });
 }
@@ -77,10 +85,10 @@ function isValidMetaSignature(rawBody: Buffer, signatureHeader: string): boolean
       .update(rawBody)
       .digest("hex");
 
-    // timingSafeEqual prevents timing attacks
     const a = Buffer.from(signatureHeader);
     const b = Buffer.from(expected);
-    return a.length === b.length && timingSafeEqual(a, b);
+    if (a.length !== b.length) return false;
+    return timingSafeEqual(a, b);
   } catch {
     return false;
   }
@@ -90,88 +98,102 @@ function isValidMetaSignature(rawBody: Buffer, signatureHeader: string): boolean
 // Main async processor
 // ---------------------------------------------------------------------------
 async function processWebhook(body: unknown): Promise<void> {
-  if (!body || typeof body !== "object") return;
+  if (!body || typeof body !== "object") {
+    logger.warn("Webhook: empty or non-object body");
+    return;
+  }
 
   const payload = body as Record<string, unknown>;
-  const entry = (payload.entry as Record<string, unknown>[] | undefined)?.[0];
-  const change = (entry?.changes as Record<string, unknown>[] | undefined)?.[0];
-  const value = change?.value as Record<string, unknown> | undefined;
+  const entry   = (payload.entry as Record<string, unknown>[] | undefined)?.[0];
+  const change  = (entry?.changes as Record<string, unknown>[] | undefined)?.[0];
+  const value   = change?.value as Record<string, unknown> | undefined;
+  const field   = change?.field as string | undefined;
 
-  if ((change?.field as string) !== "messages") {
-    logger.info("Webhook: ignoring non-messages field", { field: change?.field });
+  logger.info("Webhook: processing change", { field });
+
+  if (field !== "messages") {
+    logger.info("Webhook: ignoring non-messages field", { field });
     return;
   }
 
-  // ── Delivery status updates (sent / delivered / read / failed) ────────────
+  // ── Delivery status updates ────────────────────────────────────────────
   const statuses = value?.statuses as Record<string, unknown>[] | undefined;
   if (Array.isArray(statuses) && statuses.length > 0) {
-    const s = statuses[0] as Record<string, unknown>;
-    logger.info("Webhook: delivery status update received", {
-      wamid:       s.id,
-      status:      s.status,
-      recipientId: s.recipient_id,
-      timestamp:   s.timestamp,
-      errors:      s.errors ?? null,
+    logger.info("Webhook: delivery status update", {
+      status:    statuses[0].status,
+      wamid:     statuses[0].id,
+      recipient: statuses[0].recipient_id,
     });
-    await handleStatusUpdate(s);
+    await handleStatusUpdate(statuses[0] as Record<string, unknown>);
     return;
   }
 
+  // ── Inbound messages ───────────────────────────────────────────────────
   const messages = value?.messages as Record<string, unknown>[] | undefined;
   if (!Array.isArray(messages) || messages.length === 0) {
-    logger.info("Webhook: payload had no messages and no statuses — ignoring");
+    logger.info("Webhook: no messages and no statuses in payload — ignoring");
     return;
   }
 
-  const message = messages[0] as Record<string, unknown>;
+  const message     = messages[0] as Record<string, unknown>;
   const messageType = message.type as string | undefined;
-  logger.info("Webhook: inbound message received", {
-    from: message.from,
-    type: messageType,
-    id:   message.id,
-    timestamp: message.timestamp,
-  });
+  const from        = message.from as string | undefined;
 
-  // ── Quick-reply button tap ─────────────────────────────────────────────
+  logger.info("Webhook: inbound message", { from, type: messageType, id: message.id });
+
+  // Quick-reply button tap (type: "button")
   if (messageType === "button") {
     const buttonPayload = (message.button as Record<string, string> | undefined)?.payload ?? "";
+    logger.info("Webhook: button payload received", { buttonPayload });
     await handleButtonPayload(buttonPayload);
     return;
   }
 
-  // ── Interactive button reply (some clients) ────────────────────────────
+  // Interactive button reply (some WhatsApp clients)
   if (messageType === "interactive") {
-    const interactive = message.interactive as Record<string, unknown> | undefined;
-    const buttonReply = interactive?.button_reply as Record<string, string> | undefined;
-    await handleButtonPayload(buttonReply?.id ?? "");
+    const interactive  = message.interactive as Record<string, unknown> | undefined;
+    const buttonReply  = interactive?.button_reply as Record<string, string> | undefined;
+    const nfmReply     = interactive?.nfm_reply as Record<string, string> | undefined;
+    const payload      = buttonReply?.id ?? buttonReply?.payload ?? nfmReply?.response_json ?? "";
+    logger.info("Webhook: interactive payload received", { payload });
+    await handleButtonPayload(payload);
     return;
   }
 
-  // ── Plain text fallback (candidate typed "yes" manually) ──────────────
-  if (messageType === "text") {
-    const from = message.from as string | undefined;
-    const text = (message.text as Record<string, string> | undefined)?.body?.trim().toLowerCase() ?? "";
+  // Plain text fallback ("yes", "ஆம்", etc.)
+  if (messageType === "text" && from) {
+    const text     = (message.text as Record<string, string> | undefined)?.body?.trim().toLowerCase() ?? "";
     const YES_WORDS = new Set(["yes", "y", "yeah", "yep", "ok", "okay", "sure",
                                "हाँ", "हां", "ஆம்", "అవును", "ಹೌದು"]);
-    if (from && YES_WORDS.has(text)) {
+    logger.info("Webhook: text message received", { from, text });
+    if (YES_WORDS.has(text)) {
       await handleYesReplyByPhone(from);
     }
     return;
   }
+
+  logger.info("Webhook: unhandled message type", { messageType });
 }
 
 // ---------------------------------------------------------------------------
-// Parse "YES:candidateId" / "NO:candidateId" button payloads
+// Parse "YES:candidateId" button payloads
 // ---------------------------------------------------------------------------
 async function handleButtonPayload(buttonPayload: string): Promise<void> {
-  const colonIndex = buttonPayload.indexOf(":");
-  if (colonIndex === -1) {
-    logger.warn("Webhook: button payload has no candidateId", { buttonPayload });
+  if (!buttonPayload) {
+    logger.warn("Webhook: empty button payload");
     return;
   }
 
-  const action = buttonPayload.slice(0, colonIndex).toUpperCase();
-  const candidateId = buttonPayload.slice(colonIndex + 1);
+  const colonIndex = buttonPayload.indexOf(":");
+  if (colonIndex === -1) {
+    logger.warn("Webhook: button payload missing colon separator", { buttonPayload });
+    return;
+  }
+
+  const action      = buttonPayload.slice(0, colonIndex).toUpperCase();
+  const candidateId = buttonPayload.slice(colonIndex + 1).trim();
+
+  logger.info("Webhook: parsed button payload", { action, candidateId });
 
   if (!candidateId) {
     logger.warn("Webhook: empty candidateId in payload", { buttonPayload });
@@ -188,79 +210,84 @@ async function handleButtonPayload(buttonPayload: string): Promise<void> {
     return;
   }
 
-  logger.warn("Webhook: unknown button action", { buttonPayload });
+  logger.warn("Webhook: unknown button action", { action, buttonPayload });
 }
 
 // ---------------------------------------------------------------------------
 // Text fallback: find most recent pending candidate by phone
 // ---------------------------------------------------------------------------
 async function handleYesReplyByPhone(phoneNumber: string): Promise<void> {
-  const candidates = mongoose.connection.collection("record_studio_workflow_candidates");
-  const candidate = await candidates.findOne(
+  const candidate = await WorkflowCandidateModel.findOne(
     { phoneNumber, status: "requested", linkSentAt: null },
-    { sort: { createdAt: -1 }, projection: { candidateId: 1 } },
-  );
+    { candidateId: 1 },
+  ).sort({ createdAt: -1 }).lean();
 
   if (!candidate?.candidateId) {
-    logger.info("Webhook: no pending candidate for phone", { phoneNumber });
+    logger.info("Webhook: no pending candidate found for phone", { phoneNumber });
     return;
   }
 
-  await sendLinkToCandidate(candidate.candidateId as string);
+  await sendLinkToCandidate(candidate.candidateId);
 }
 
 // ---------------------------------------------------------------------------
-// Core send — ATOMIC claim prevents any duplicate delivery
+// Core: atomically claim and send verification link
 // ---------------------------------------------------------------------------
 async function sendLinkToCandidate(candidateId: string): Promise<void> {
-  const candidates = mongoose.connection.collection("record_studio_workflow_candidates");
+  logger.info("Webhook: attempting to send link", { candidateId });
 
-  // Atomically claim: only succeeds if linkSentAt is still null.
-  // If another pod already processed this, the update matches zero docs → skip.
-  const now = new Date();
-  const result = await candidates.findOneAndUpdate(
+  // Atomic claim — only succeeds if linkSentAt is still null
+  const candidate = await WorkflowCandidateModel.findOneAndUpdate(
     { candidateId, linkSentAt: null },
-    { $set: { linkSentAt: now } },
-    { returnDocument: "after", projection: { name: 1, phoneNumber: 1, verificationLink: 1, orgId: 1, language: 1 } },
-  );
+    { $set: { linkSentAt: new Date() } },
+    { new: true, select: "name phoneNumber verificationLink orgId language" },
+  ).lean();
 
-  if (!result) {
-    logger.info("Webhook: link already claimed by another process, skipping", { candidateId });
+  if (!candidate) {
+    logger.info("Webhook: link already claimed or candidate not found, skipping", { candidateId });
     return;
   }
 
-  const doc = result as unknown as {
+  const { name, phoneNumber, verificationLink, orgId, language } = candidate as {
     name: string;
     phoneNumber: string;
     verificationLink: string;
     orgId: string;
     language: string;
   };
-  const { name, phoneNumber, verificationLink, orgId, language } = doc;
 
   if (!verificationLink || !phoneNumber) {
-    logger.warn("Webhook: candidate missing link or phone", { candidateId });
+    logger.warn("Webhook: candidate missing verificationLink or phoneNumber", { candidateId, phoneNumber, verificationLink });
     return;
   }
 
-  // Fetch org name for the reply template body {{1}}
-  const orgDoc = await MemberOrganizationModel.findOne({ orgId }, { orgName: 1 }).lean();
-  const orgName = orgDoc?.orgName ?? "";
-  logger.info("Webhook: sending reply template", { candidateId, phoneNumber, language, orgName });
+  // Fetch org name for the reply template
+  const orgDoc  = await MemberOrganizationModel.findOne({ orgId }, { orgName: 1 }).lean();
+  const orgName = orgDoc?.orgName ?? "Company";
+
+  logger.info("Webhook: sending reply template", { candidateId, phoneNumber, orgName, language });
 
   try {
-    const messageId = await sendWhatsAppReplyTemplate({
+    const wamid = await sendWhatsAppReplyTemplate({
       to: phoneNumber,
       orgName,
       verificationLink,
-      language: language ?? "tamil",
+      language: language || "english",
     });
-    await candidates.updateOne({ candidateId }, { $set: { whatsappMessageId: messageId } });
-    logger.info("Webhook: verification link sent via reply template", { candidateId, phoneNumber, wamid: messageId });
+
+    await WorkflowCandidateModel.updateOne(
+      { candidateId },
+      { $set: { whatsappMessageId: wamid } },
+    );
+
+    logger.info("Webhook: verification link sent successfully", { candidateId, phoneNumber, wamid });
   } catch (error) {
-    // Roll back the claim so a retry can attempt delivery again
-    await candidates.updateOne({ candidateId }, { $set: { linkSentAt: null } });
-    logger.error("Webhook: reply template send failed, claim rolled back", {
+    // Roll back the claim so a retry attempt can work
+    await WorkflowCandidateModel.updateOne(
+      { candidateId },
+      { $set: { linkSentAt: null } },
+    );
+    logger.error("Webhook: reply template failed — claim rolled back", {
       candidateId,
       error: error instanceof Error ? error.message : String(error),
     });
@@ -269,64 +296,37 @@ async function sendLinkToCandidate(candidateId: string): Promise<void> {
 
 // ---------------------------------------------------------------------------
 // Handle delivery status updates from Meta
-// Relevant error codes:
-//   131026 — Message Undeliverable (number not on WhatsApp / account deleted)
-//   131047 — Re-engagement required (24h window closed)
-//   131051 — Unsupported message type
-//   368    — Temporarily blocked (spam / quality rating)
-//   470    — Marketing opt-out (user has opted out of business messages)
-// We write the error back to the candidate document so the admin can see it.
 // ---------------------------------------------------------------------------
 async function handleStatusUpdate(status: Record<string, unknown>): Promise<void> {
-  const msgStatus  = status.status as string | undefined;         // "sent"|"delivered"|"read"|"failed"
-  const wamid      = status.id as string | undefined;
-  const errors     = status.errors as Record<string, unknown>[] | undefined;
+  const msgStatus = status.status as string | undefined;
+  const wamid     = status.id as string | undefined;
+  const errors    = status.errors as Record<string, unknown>[] | undefined;
 
-  if (msgStatus !== "failed" || !wamid) {
-    // Not a failure — nothing to write back, just informational
-    logger.info("Webhook: status is not failed, skipping DB update", { wamid, msgStatus });
-    return;
-  }
+  logger.info("Webhook: delivery status", { wamid, msgStatus, errors });
 
-  logger.warn("Webhook: message delivery FAILED", {
-    wamid,
-    recipientId: status.recipient_id,
-    errors,
-  });
+  if (msgStatus !== "failed" || !wamid) return;
 
   const errorCode    = errors?.[0]?.code as number | undefined;
   const errorTitle   = errors?.[0]?.title as string | undefined;
   const errorDetails = (errors?.[0]?.error_data as Record<string, string> | undefined)?.details ?? "";
 
-  // Opt-out: code 470 or title contains "opt" / "marketing"
   const isOptOut =
     errorCode === 470 ||
     errorTitle?.toLowerCase().includes("opt") ||
     errorTitle?.toLowerCase().includes("marketing");
 
   const deliveryError = isOptOut
-    ? `Opted out of business messages (${errorCode})`
+    ? `Opted out (${errorCode})`
     : `Undeliverable: ${errorTitle ?? "unknown"} (${errorCode})${errorDetails ? " — " + errorDetails : ""}`;
 
-  const candidates = mongoose.connection.collection("record_studio_workflow_candidates");
-  const result = await candidates.updateOne(
+  const result = await WorkflowCandidateModel.updateOne(
     { whatsappMessageId: wamid },
     { $set: { deliveryError } },
   );
 
   if (result.matchedCount > 0) {
-    logger.warn("Webhook: delivery failure written to candidate doc", {
-      wamid,
-      errorCode,
-      errorTitle,
-      isOptOut,
-      deliveryError,
-    });
+    logger.warn("Webhook: delivery failure saved to candidate", { wamid, deliveryError });
   } else {
-    logger.warn("Webhook: no candidate matched this wamid — delivery error not written", {
-      wamid,
-      errorCode,
-      errorTitle,
-    });
+    logger.warn("Webhook: no candidate matched wamid", { wamid });
   }
 }

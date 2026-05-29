@@ -41,7 +41,7 @@ const userSchema = new Schema<UserDocument>(
   },
   {
     timestamps: true,
-    collection: "whitecollar_users",
+    collection: "record_studio_users",
   },
 );
 

@@ -10,7 +10,7 @@ import dashboardRoutes from "./dashboard.route";
 import billingRoutes     from "./billing.route";
 import orgProjectRoutes  from "./org-project.route";
 import externalRoutes    from "./external.route";
-import bluecollarRequestsRoutes from "./bluecollar-requests.route";
+import bluecollarRequestsRoutes, { bluecollarLogsRouter } from "./bluecollar-requests.route";
 import webhookRoutes from "./webhook.route";
 import apiKeyRoutes      from "./api-key.route";
 
@@ -26,6 +26,7 @@ apiRoutes.use("/billing", billingRoutes);
 apiRoutes.use("/projects", orgProjectRoutes);
 apiRoutes.use("/external", externalRoutes);
 apiRoutes.use("/bluecollar/requests", bluecollarRequestsRoutes);
+apiRoutes.use("/bluecollar/logs", bluecollarLogsRouter);
 // No auth — Meta calls this directly from their servers
 apiRoutes.use("/webhooks", webhookRoutes);
 apiRoutes.use("/api-keys", apiKeyRoutes);
