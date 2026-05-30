@@ -25,6 +25,7 @@ export const env = {
   port: Number(process.env.PORT ?? 8080),
   mongoUri: required("MONGO_URI"),
   clientUrl: process.env.CLIENT_URL ?? "http://localhost:3000",
+  assessmentPortalUrl: process.env.ASSESSMENT_PORTAL_URL ?? "http://localhost:3001",
 
   jwtAccessSecret: required("JWT_ACCESS_SECRET"),
   jwtRefreshSecret: required("JWT_REFRESH_SECRET"),
