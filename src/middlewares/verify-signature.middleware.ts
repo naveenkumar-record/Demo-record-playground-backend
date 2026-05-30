@@ -2,7 +2,11 @@ import crypto from "crypto";
 import { Request, Response, NextFunction } from "express";
 import { ApiKeyModel } from "../models/api-key.model";
 
-const TIMESTAMP_WINDOW_MS = 5 * 60 * 1000;
+// 5 min in production, 30 min in development (avoids clock-skew & Postman delays)
+const TIMESTAMP_WINDOW_MS =
+  process.env.NODE_ENV === "production"
+    ? 5 * 60 * 1000
+    : 30 * 60 * 1000;
 
 export const verifySignature = async (
   req: Request,
@@ -32,7 +36,16 @@ export const verifySignature = async (
   const timeDiff = Math.abs(Date.now() - reqTime);
 
   if (isNaN(reqTime) || timeDiff > TIMESTAMP_WINDOW_MS) {
-    res.status(401).json({ error: "Request timestamp expired" });
+    res.status(401).json({
+      error: "Request timestamp expired",
+      debug: process.env.NODE_ENV !== "production" ? {
+        serverTime:    Date.now(),
+        rawTimestamp:  timestamp,          // ← shows the actual string received
+        receivedTime:  isNaN(reqTime) ? "NaN (non-numeric header value)" : reqTime,
+        diffSeconds:   isNaN(timeDiff) ? null : Math.round(timeDiff / 1000),
+        windowSeconds: TIMESTAMP_WINDOW_MS / 1000,
+      } : undefined,
+    });
     return;
   }
 
@@ -44,7 +57,12 @@ export const verifySignature = async (
   // console.log("API Key Record:", record);
 
   if (!record) {
-    res.status(401).json({ error: "Invalid API key" });
+    res.status(401).json({
+      error: "Invalid API key",
+      debug: process.env.NODE_ENV !== "production"
+        ? { receivedApiKey: apiKey }
+        : undefined,
+    });
     return;
   }
 

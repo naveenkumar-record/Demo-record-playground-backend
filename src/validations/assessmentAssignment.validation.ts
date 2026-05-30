@@ -17,9 +17,12 @@ export const assignmentValidation = {
     }),
   }),
 
-  // GET /assignments?orgId=xxx  (org-wide)
+  // GET /assignments?orgId=xxx&mode=test  (org-wide)
   listOrg: z.object({
-    query: z.object({ orgId: z.string().min(1, "Organization ID is required") }),
+    query: z.object({
+      orgId: z.string().min(1, "Organization ID is required"),
+      mode:  z.enum(["test", "live"]).optional(),
+    }),
   }),
 
   // GET /:assessmentId/assignments

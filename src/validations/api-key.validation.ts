@@ -3,8 +3,10 @@ import { z } from "zod";
 const orgIdQuery = z.object({ orgId: z.string().min(1, "Organization ID is required") });
 
 export const apiKeyValidation = {
-  // GET /api-keys?orgId=xxx
-  list: z.object({ query: orgIdQuery }),
+  // GET /api-keys?orgId=xxx&mode=test
+  list: z.object({
+    query: orgIdQuery.extend({ mode: z.enum(["test", "live"]).optional() }),
+  }),
 
   // POST /api-keys?orgId=xxx
   create: z.object({
