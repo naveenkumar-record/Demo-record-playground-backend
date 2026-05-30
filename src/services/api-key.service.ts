@@ -52,10 +52,13 @@ export const createApiKeyService = async (
 
 // ─── List API keys (secretKey excluded) ──────────────────────────────────────
 
-export const listApiKeysService = async (userId: string, orgId: string, projectId?: string) => {
+export const listApiKeysService = async (
+  userId: string, orgId: string, projectId?: string, mode?: "test" | "live",
+) => {
   await resolveRole(userId, orgId);
   const filter: Record<string, unknown> = { orgId };
   if (projectId?.trim()) filter.projectId = projectId.trim();
+  if (mode)              filter.mode      = mode;
   return ApiKeyModel.find(filter, { secretKey: 0 }).sort({ createdAt: -1 }).lean();
 };
 

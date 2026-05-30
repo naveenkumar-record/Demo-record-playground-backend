@@ -4,10 +4,11 @@ import {
   AssessmentSection,
   CodingProblem,
 } from "../models/assessment.model";
-import { MemberOrganizationModel } from "../models/member-organization.model";
-import { MemberUserAccessModel }   from "../models/member-user-access.model";
-import { ApiError }                 from "../utils/api-error";
-import { HTTP_STATUS }              from "../constants/http.constants";
+import { CandidateSessionModel }    from "../models/candidateSession.model";
+import { MemberOrganizationModel }  from "../models/member-organization.model";
+import { MemberUserAccessModel }    from "../models/member-user-access.model";
+import { ApiError }                  from "../utils/api-error";
+import { HTTP_STATUS }               from "../constants/http.constants";
 
 type RequesterRole = "owner" | "superadmin" | "reader";
 
@@ -311,4 +312,136 @@ export const deleteAssessmentService = async (
   if (result.deletedCount === 0) {
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
   }
+};
+
+// ── Overview / Dashboard ──────────────────────────────────────────────────────
+
+type ModeLabel = "AI Powered" | "Customized" | "Smart AI";
+
+export type AssessmentModeStats = {
+  mode:       ModeLabel;
+  subtitle:   string;
+  created:    number;
+  assigned:   number;
+  completed:  number;
+  avgScore:   number;
+  passRate:   number;
+};
+
+export type AssessmentOverview = {
+  stats: {
+    totalAssessments:   number;
+    assignedCandidates: number;
+    completedAttempts:  number;
+    averagePassRate:    number;
+  };
+  funnel: {
+    created:   number;
+    assigned:  number;
+    started:   number;
+    completed: number;
+    passed:    number;
+  };
+  modeStats: AssessmentModeStats[];
+};
+
+const COMPLETED_STATUSES = ["submitted", "timed_out"] as const;
+const STARTED_STATUSES   = ["in_progress", "submitted", "timed_out", "disqualified"] as const;
+
+async function getModeStats(
+  mode:     ModeLabel,
+  subtitle: string,
+  ids:      string[],
+): Promise<AssessmentModeStats> {
+  if (ids.length === 0) {
+    return { mode, subtitle, created: 0, assigned: 0, completed: 0, avgScore: 0, passRate: 0 };
+  }
+
+  const filter = { assessmentStrId: { $in: ids } };
+
+  const [assigned, completed, passed, avgArr] = await Promise.all([
+    CandidateSessionModel.countDocuments(filter),
+    CandidateSessionModel.countDocuments({ ...filter, status: { $in: COMPLETED_STATUSES } }),
+    CandidateSessionModel.countDocuments({ ...filter, passed: true }),
+    CandidateSessionModel.aggregate([
+      { $match: { ...filter, score: { $exists: true, $ne: null } } },
+      { $group: { _id: null, avg: { $avg: "$score" } } },
+    ]),
+  ]);
+
+  return {
+    mode,
+    subtitle,
+    created:   ids.length,
+    assigned,
+    completed,
+    avgScore:  Math.round(avgArr[0]?.avg ?? 0),
+    passRate:  completed > 0 ? Math.round((passed / completed) * 100) : 0,
+  };
+}
+
+export const getAssessmentOverviewService = async (
+  userId: string,
+  orgId:  string,
+  mode?:  "test" | "live",
+): Promise<AssessmentOverview> => {
+  await resolveRole(userId, orgId);
+
+  // All assessments for this org (filtered by mode when provided)
+  const assessments = await AssessmentModel.find(
+    { orgId, ...(mode ? { mode } : {}) },
+    { assessmentId: 1, assessmentType: 1, creationMethod: 1 },
+  ).lean();
+
+  const totalAssessments = assessments.length;
+
+  // Bucket assessment IDs by mode
+  const aiIds:     string[] = [];
+  const customIds: string[] = [];
+  const smartIds:  string[] = [];
+
+  for (const a of assessments) {
+    const t = (a.assessmentType ?? "").toLowerCase();
+    if (t.includes("smart"))        smartIds.push(a.assessmentId);
+    else if (a.creationMethod === "ai") aiIds.push(a.assessmentId);
+    else                            customIds.push(a.assessmentId);
+  }
+
+  const allIds = assessments.map((a) => a.assessmentId);
+
+  // Parallel aggregation
+  const [
+    totalAssigned,
+    totalStarted,
+    totalCompleted,
+    totalPassed,
+    aiStats,
+    customStats,
+    smartStats,
+  ] = await Promise.all([
+    CandidateSessionModel.countDocuments({ assessmentStrId: { $in: allIds } }),
+    CandidateSessionModel.countDocuments({ assessmentStrId: { $in: allIds }, status: { $in: STARTED_STATUSES } }),
+    CandidateSessionModel.countDocuments({ assessmentStrId: { $in: allIds }, status: { $in: COMPLETED_STATUSES } }),
+    CandidateSessionModel.countDocuments({ assessmentStrId: { $in: allIds }, passed: true }),
+    getModeStats("AI Powered",  "JD based assessments",           aiIds),
+    getModeStats("Customized",  "Manual question papers",          customIds),
+    getModeStats("Smart AI",    "JD / resume / hybrid automation", smartIds),
+  ]);
+
+  return {
+    stats: {
+      totalAssessments,
+      assignedCandidates: totalAssigned,
+      completedAttempts:  totalCompleted,
+      averagePassRate:    totalCompleted > 0 ? Math.round((totalPassed / totalCompleted) * 100) : 0,
+    },
+    funnel: {
+      created:   totalAssessments,
+      assigned:  totalAssigned,
+      started:   totalStarted,
+      completed: totalCompleted,
+      passed:    totalPassed,
+    },
+    modeStats: [aiStats, customStats, smartStats],
+  };
 };

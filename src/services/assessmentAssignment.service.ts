@@ -151,7 +151,17 @@ export const listAssignmentsService = async (
 
 export const listOrgAssignmentsService = async (
   orgId: string,
+  mode?: "test" | "live",
 ): Promise<AssignmentItem[]> => {
-  const docs = await AssessmentAssignmentModel.find({ orgId }).sort({ createdAt: -1 });
+  let filter: Record<string, unknown> = { orgId };
+
+  if (mode) {
+    // Resolve which assessmentIds belong to this mode
+    const assessments = await AssessmentModel.find({ orgId, mode }, { assessmentId: 1 }).lean();
+    const ids = assessments.map((a) => a.assessmentId);
+    filter = { orgId, assessmentId: { $in: ids } };
+  }
+
+  const docs = await AssessmentAssignmentModel.find(filter).sort({ createdAt: -1 });
   return docs.map((d) => toItem(d, 0, []));
 };

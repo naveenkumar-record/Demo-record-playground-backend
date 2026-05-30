@@ -13,6 +13,7 @@ import {
   publishAssessment,
   toggleAssessmentActive,
   deleteAssessment,
+  getAssessmentOverview,
 } from "../controllers/assessment.controller";
 import {
   createAssignment,
@@ -34,6 +35,9 @@ router.use(requireAuth);
 // List / Create
 router.get("/",    validate(assessmentValidation.list),   listAssessments);
 router.post("/",   validate(assessmentValidation.create), createAssessment);
+
+// Overview dashboard — must be before /:assessmentId param route
+router.get("/overview", validate(assessmentValidation.overview), getAssessmentOverview);
 
 // ── Assignment routes (must be before /:assessmentId param routes) ────────────
 
