@@ -115,6 +115,10 @@ export const assessmentValidation = {
     }),
   }),
 
+  overview: z.object({
+    query: orgIdQuery.extend({ mode: z.enum(["test", "live"]).optional() }),
+  }),
+
   toggleActive: z.object({
     params: z.object({ assessmentId: z.string().min(1) }),
     query:  orgIdQuery,

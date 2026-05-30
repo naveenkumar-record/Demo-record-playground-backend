@@ -22,7 +22,8 @@ export const listApiKeys = asyncHandler(
 
     const orgId     = String(req.query.orgId     ?? "");
     const projectId = req.query.projectId as string | undefined;
-    const keys = await listApiKeysService(req.user.userId, orgId, projectId);
+    const mode      = req.query.mode      as "test" | "live" | undefined;
+    const keys = await listApiKeysService(req.user.userId, orgId, projectId, mode);
 
     res.status(HTTP_STATUS.OK).json(
       apiResponse({ message: "API keys fetched successfully", data: keys }),
