@@ -87,6 +87,14 @@ const toAuthUserProfile = (
 
 
 export const authService = {
+  /** Register a new refresh token for a user (one entry per device/session). */
+  async addSession(userId: string, refreshToken: string) {
+    await UserModel.findOneAndUpdate(
+      { userId },
+      { $push: { refreshTokens: refreshToken } },
+    );
+  },
+
   async checkEmail(input: { email: string }) {
     const user = await UserModel.findOne({ email: input.email.toLowerCase() }).select("password");
     if (!user) {
@@ -324,7 +332,7 @@ async resetPassword(input: { resetToken: string; newPassword: string }) {
 
  
 
-  async refresh(refreshToken: string) {
+  async refresh(refreshToken: string): Promise<{ userId: string; email: string; newRefreshToken: string }> {
     let payload;
     try {
       payload = tokenService.verifyRefreshToken(refreshToken);
@@ -333,14 +341,28 @@ async resetPassword(input: { resetToken: string; newPassword: string }) {
     }
 
     const user = await UserModel.findOne({ userId: payload.userId });
-    if (!user) {
+    if (!user || !user.refreshTokens.includes(refreshToken)) {
+      // Unknown token — possible reuse attack; wipe all sessions for safety
+      if (user) {
+        user.refreshTokens = [];
+        await user.save();
+      }
       throw new ApiError(HTTP_STATUS.UNAUTHORIZED, AUTH_MESSAGES.INVALID_REFRESH_TOKEN);
     }
 
-    return { userId: user.userId, email: user.email };
+    // Rotate: remove old token, push new one
+    const newRefreshToken = tokenService.generateRefreshToken({ userId: user.userId, email: user.email });
+    user.refreshTokens = user.refreshTokens.filter((t) => t !== refreshToken);
+    user.refreshTokens.push(newRefreshToken);
+    await user.save();
+
+    return { userId: user.userId, email: user.email, newRefreshToken };
   },
 
-  async logout(_userId: string) {
-    return;
+  async logout(userId: string, refreshToken: string) {
+    await UserModel.findOneAndUpdate(
+      { userId },
+      { $pull: { refreshTokens: refreshToken } },
+    );
   },
 };

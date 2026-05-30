@@ -8,6 +8,7 @@ export type UserDocument = {
   authProviders?: {
     google: boolean;
   };
+  refreshTokens: string[];
   createdAt: Date;
   updatedAt: Date;
 };
@@ -37,6 +38,10 @@ const userSchema = new Schema<UserDocument>(
       google: {
         type: Boolean,
       },
+    },
+    refreshTokens: {
+      type: [String],
+      default: [],
     },
   },
   {

@@ -56,10 +56,8 @@ export const authController = {
 
   verifyEmail: asyncHandler(async (req: Request, res: Response) => {
     const user = await authService.verifyEmail(req.body);
-    const tokens = tokenService.issueAuthTokens({
-      userId: user.userId,
-      email: user.email,
-    });
+    const tokens = tokenService.issueAuthTokens({ userId: user.userId, email: user.email });
+    await authService.addSession(user.userId, tokens.refreshToken);
 
     setRefreshCookie(res, tokens.refreshToken);
 
@@ -88,6 +86,7 @@ export const authController = {
   completeSignup: asyncHandler(async (req: Request, res: Response) => {
     const user = await authService.completeSignup(req.body);
     const tokens = tokenService.issueAuthTokens({ userId: user.userId, email: user.email });
+    await authService.addSession(user.userId, tokens.refreshToken);
 
     setRefreshCookie(res, tokens.refreshToken);
 
@@ -137,10 +136,8 @@ resetPassword: asyncHandler(async (req: Request, res: Response) => {
 
   login: asyncHandler(async (req: Request, res: Response) => {
     const user = await authService.login(req.body);
-    const tokens = tokenService.issueAuthTokens({
-      userId: user.userId,
-      email: user.email,
-    });
+    const tokens = tokenService.issueAuthTokens({ userId: user.userId, email: user.email });
+    await authService.addSession(user.userId, tokens.refreshToken);
 
     setRefreshCookie(res, tokens.refreshToken);
 
@@ -165,10 +162,8 @@ resetPassword: asyncHandler(async (req: Request, res: Response) => {
     const { accessToken: googleAccessToken } = req.body as { accessToken: string };
 
     const result = await authService.googleLogin(googleAccessToken);
-    const tokens = tokenService.issueAuthTokens({
-      userId: result.user.userId,
-      email:  result.user.email,
-    });
+    const tokens = tokenService.issueAuthTokens({ userId: result.user.userId, email: result.user.email });
+    await authService.addSession(result.user.userId, tokens.refreshToken);
 
     setRefreshCookie(res, tokens.refreshToken);
 
@@ -244,23 +239,22 @@ resetPassword: asyncHandler(async (req: Request, res: Response) => {
       return;
     }
 
-    const user = await authService.refresh(refreshToken);
-    const tokens = tokenService.issueAuthTokens(user);
-    setRefreshCookie(res, tokens.refreshToken);
+    const { userId, email, newRefreshToken } = await authService.refresh(refreshToken);
+    const accessToken = tokenService.generateAccessToken({ userId, email });
+    setRefreshCookie(res, newRefreshToken);
 
     res.status(HTTP_STATUS.OK).json(
       apiResponse({
         message: AUTH_MESSAGES.LOGIN_SUCCESS,
-        data: {
-          accessToken: tokens.accessToken,
-        },
+        data: { accessToken },
       }),
     );
   }),
 
   logout: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-    if (req.user) {
-      await authService.logout(req.user.userId);
+    const refreshToken = req.cookies[REFRESH_COOKIE_NAME] as string | undefined;
+    if (req.user && refreshToken) {
+      await authService.logout(req.user.userId, refreshToken);
     }
 
     clearRefreshCookie(res);
