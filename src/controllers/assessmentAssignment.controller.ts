@@ -4,6 +4,7 @@ import {
   listAssignmentsService,
   listOrgAssignmentsService,
   checkDuplicatesService,
+  getAssignmentDetailService,
 } from "../services/assessmentAssignment.service";
 
 // POST /assessments/:assessmentId/assign
@@ -63,6 +64,29 @@ export const listOrgAssignments = async (req: Request, res: Response): Promise<v
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to fetch assignments";
+    res.status(500).json({ success: false, message });
+  }
+};
+
+// GET /assessments/assignments/:assignmentId?orgId=xxx
+export const getAssignmentDetail = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { assignmentId } = req.params as { assignmentId: string };
+    const orgId = req.query.orgId as string;
+
+    const assignment = await getAssignmentDetailService(assignmentId, orgId);
+    if (!assignment) {
+      res.status(404).json({ success: false, message: "Assignment not found" });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Assignment fetched successfully",
+      data: { assignment },
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Failed to fetch assignment";
     res.status(500).json({ success: false, message });
   }
 };

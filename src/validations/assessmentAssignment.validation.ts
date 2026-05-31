@@ -31,6 +31,12 @@ export const assignmentValidation = {
     query:  z.object({ orgId: z.string().min(1, "Organization ID is required") }),
   }),
 
+  // GET /assignments/:assignmentId?orgId=xxx  (single assignment detail)
+  detail: z.object({
+    params: z.object({ assignmentId: z.string().min(1) }),
+    query:  z.object({ orgId: z.string().min(1, "Organization ID is required") }),
+  }),
+
   // POST /:assessmentId/assign/check  (preview duplicates)
   check: z.object({
     params: z.object({ assessmentId: z.string().min(1) }),
