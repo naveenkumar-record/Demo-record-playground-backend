@@ -20,6 +20,7 @@ import {
   listAssignments,
   listOrgAssignments,
   checkDuplicates,
+  getAssignmentDetail,
 } from "../controllers/assessmentAssignment.controller";
 import {
   listQuestions,
@@ -46,6 +47,13 @@ router.get(
   "/assignments",
   validate(assignmentValidation.listOrg),
   listOrgAssignments,
+);
+
+// Single assignment detail (with pass/fail enrichment from sessions)
+router.get(
+  "/assignments/:assignmentId",
+  validate(assignmentValidation.detail),
+  getAssignmentDetail,
 );
 
 // Single assessment (GET before DELETE to avoid route collision)

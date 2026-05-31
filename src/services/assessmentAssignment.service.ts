@@ -1,5 +1,6 @@
 import { AssessmentAssignmentModel, CandidateRecord } from "../models/assessmentAssignment.model";
 import { AssessmentModel } from "../models/assessment.model";
+import { CandidateSessionModel } from "../models/candidateSession.model";
 import { emailService } from "./email.service";
 import { assessmentInviteTemplate } from "../views/email-templates";
 import { env } from "../config/env";
@@ -164,4 +165,57 @@ export const listOrgAssignmentsService = async (
 
   const docs = await AssessmentAssignmentModel.find(filter).sort({ createdAt: -1 });
   return docs.map((d) => toItem(d, 0, []));
+};
+
+// ── Get single assignment detail with session pass/fail enrichment ─────────────
+
+export type CandidateDetailRecord = CandidateRecord & {
+  passed?: boolean;   // undefined = not yet started/submitted
+  score?:  number;
+};
+
+export type AssignmentDetailItem = Omit<AssignmentItem, "candidates"> & {
+  candidates: CandidateDetailRecord[];
+};
+
+export const getAssignmentDetailService = async (
+  assignmentId: string,
+  orgId:        string,
+): Promise<AssignmentDetailItem | null> => {
+  const doc = await AssessmentAssignmentModel.findOne({ assignmentId, orgId }).lean();
+  if (!doc) return null;
+
+  // Fetch sessions for all candidates in this assignment.
+  // candidateId is generated uniquely per assignment so filtering by it alone is sufficient.
+  const candidateIds = doc.candidates.map((c: CandidateRecord) => c.candidateId);
+  const sessions = await CandidateSessionModel.find(
+    { candidateId: { $in: candidateIds } },
+    { candidateId: 1, passed: 1, score: 1 },
+  ).lean();
+
+  const sessionMap = new Map(sessions.map((s) => [s.candidateId, s]));
+
+  const enrichedCandidates: CandidateDetailRecord[] = doc.candidates.map((c: CandidateRecord) => {
+    const session = sessionMap.get(c.candidateId);
+    return {
+      ...c,
+      assignedAt: (c.assignedAt as unknown as Date).toISOString?.() ?? c.assignedAt,
+      passed: session && "passed" in session ? (session.passed as boolean) : undefined,
+      score:  session?.score as number | undefined,
+    };
+  });
+
+  return {
+    assignmentId:      doc.assignmentId,
+    assessmentId:      doc.assessmentId,
+    orgId:             doc.orgId,
+    batchName:         doc.batchName,
+    tag:               doc.tag,
+    candidates:        enrichedCandidates,
+    totalCandidates:   doc.totalCandidates,
+    duplicatesRemoved: 0,
+    alreadyAssigned:   [],
+    createdAt:         doc.createdAt?.toISOString?.() ?? "",
+    updatedAt:         doc.updatedAt?.toISOString?.() ?? "",
+  };
 };
