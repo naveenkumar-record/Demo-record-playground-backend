@@ -199,7 +199,6 @@ export const getAssignmentDetailService = async (
     const session = sessionMap.get(c.candidateId);
     return {
       ...c,
-      assignedAt: (c.assignedAt as unknown as Date).toISOString?.() ?? c.assignedAt,
       passed: session && "passed" in session ? (session.passed as boolean) : undefined,
       score:  session?.score as number | undefined,
     };
