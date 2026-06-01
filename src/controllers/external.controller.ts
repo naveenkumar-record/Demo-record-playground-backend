@@ -165,13 +165,6 @@ const createAssessmentSchema = z.object({
     { errorMap: () => ({ message: 'assessmentType must be "Knowledge Assessment", "Skill Assessment", or "AI Powered Assessment"' }) }
   ),
   jobTitle:        z.string().trim().min(1, "jobTitle is required").max(150),
-  totalMarks:      z.number({ required_error: "totalMarks is required" }).min(1, "totalMarks must be at least 1"),
-  passMarks:       z.number({ required_error: "passMarks is required" }).min(0, "passMarks must be at least 0"),
-  duration:        z.number({ required_error: "duration is required" }).min(1, "duration must be at least 1 minute"),
-  difficulty:      z.enum(
-    ["Easy", "Medium", "Hard"],
-    { errorMap: () => ({ message: 'difficulty must be "Easy", "Medium", or "Hard"' }) }
-  ),
   // Optional
   description:     z.string().trim().max(500).optional().default(""),
   jobDescription:  z.string().trim().max(1500).optional().default(""),
@@ -186,10 +179,8 @@ const createAssessmentSchema = z.object({
     .max(5)
     .optional()
     .default([]),
-}).refine(
-  (d) => d.passMarks <= d.totalMarks,
-  { message: "passMarks cannot exceed totalMarks", path: ["passMarks"] }
-);
+  // totalMarks, passMarks, duration, difficulty are fixed — ignored even if sent
+});
 
 export const createExternalAssessment = asyncHandler(async (req: Request, res: Response) => {
   const apiKeyRecord = (req as any).apiKeyRecord as ApiKeyRecord;
@@ -208,7 +199,7 @@ export const createExternalAssessment = asyncHandler(async (req: Request, res: R
   const {
     assessmentName, assessmentType, description,
     jobTitle, jobDescription, roleType, experienceRange,
-    questionSetType, skills, totalMarks, passMarks, duration, difficulty,
+    questionSetType, skills,
   } = parsed.data;
 
   const assessment = await AssessmentModel.create({
@@ -228,10 +219,10 @@ export const createExternalAssessment = asyncHandler(async (req: Request, res: R
     experienceRange,
     questionSetType,
     skills:          skills.map((s) => s.id),
-    totalMarks,
-    passMarks,
-    duration,
-    difficulty,
+    totalMarks:      100,
+    passMarks:       60,
+    duration:        75,
+    difficulty:      "Medium",
   });
 
   res.status(HTTP_STATUS.CREATED).json(

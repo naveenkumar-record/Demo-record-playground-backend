@@ -73,10 +73,7 @@ export type CreateAssessmentInput = {
   experienceRange?: string;
   skills?:          string[];
   questionSetType?: string;
-  totalMarks?:      number;
-  passMarks?:       number;
-  duration?:        number;
-  difficulty?:      string;
+  // totalMarks, passMarks, duration, difficulty are always fixed (100 / 60 / 75 / Medium)
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -176,10 +173,10 @@ export const createAssessmentService = async (
     experienceRange: input.experienceRange?.trim() ?? "",
     skills:          input.skills                  ?? [],
     questionSetType: input.questionSetType?.trim() ?? "",
-    totalMarks:      input.totalMarks              ?? 100,
-    passMarks:       input.passMarks               ?? 65,
-    duration:        input.duration                ?? 75,
-    difficulty:      input.difficulty?.trim()      ?? "",
+    totalMarks:      100,
+    passMarks:       60,
+    duration:        75,
+    difficulty:      "Medium",
     sections:        [],
     codingProblems:  [],
   });
@@ -254,10 +251,7 @@ export type UpdateAssessmentInput = {
   experienceRange?: string;
   skills?:          string[];
   questionSetType?: string;
-  totalMarks?:      number;
-  passMarks?:       number;
-  duration?:        number;
-  difficulty?:      string;
+  // totalMarks, passMarks, duration, difficulty are fixed and cannot be updated
   sections?:        AssessmentSection[];
   codingProblems?:  CodingProblem[];
   isPublished?:     boolean;
@@ -279,11 +273,8 @@ export const updateAssessmentService = async (
   if (input.roleType        !== undefined) update.roleType        = input.roleType.trim();
   if (input.experienceRange !== undefined) update.experienceRange = input.experienceRange.trim();
   if (input.skills          !== undefined) update.skills          = input.skills;
-  if (input.totalMarks      !== undefined) update.totalMarks      = input.totalMarks;
-  if (input.passMarks       !== undefined) update.passMarks       = input.passMarks;
-  if (input.duration        !== undefined) update.duration        = input.duration;
-  if (input.difficulty      !== undefined) update.difficulty      = input.difficulty.trim();
   if (input.questionSetType !== undefined) update.questionSetType = input.questionSetType.trim();
+  // totalMarks (100), passMarks (60), duration (75), difficulty ("Medium") are fixed — never updated
   if (input.sections        !== undefined) update.sections        = input.sections;
   if (input.codingProblems  !== undefined) update.codingProblems  = input.codingProblems;
   if (input.isPublished     !== undefined) update.isPublished     = input.isPublished;
