@@ -37,9 +37,15 @@ const LANGUAGE_CONFIG: Record<string, {
     replyTemplate: "v2_hindi_reply_verification_initiator_blue_collar_defualt_message",
     replyLanguageCode: "hi",
   },
+  telugu: {
+    initiatorTemplate: "v3_telugu_verification_initiator_blue_collar_defualt_message",
+    initiatorLanguageCode: "te",
+    replyTemplate: "v3_telegu_reply_verification_initiator_blue_collar_defualt_message",
+    replyLanguageCode: "te",
+  },
 };
 
-const DEFAULT_LANGUAGE = "tamil";
+const DEFAULT_LANGUAGE = "english";
 
 function getLanguageConfig(language: string) {
   const config = LANGUAGE_CONFIG[language];

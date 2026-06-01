@@ -55,7 +55,7 @@ const workflowSchema = new Schema<WorkflowDocument>(
       required: true,
     },
     mode: { type: String, enum: ["test", "live"], required: true, default: "test" },
-    language: { type: String, enum: ["tamil", "english", "kannada", "hindi"], default: "tamil", trim: true },
+    language: { type: String, enum: ["tamil", "english", "kannada", "hindi", "telugu"], default: "english", trim: true },
     projectId: { type: String, default: "", trim: true, index: true },
     isActive: { type: Boolean, required: true, default: true },
   },
