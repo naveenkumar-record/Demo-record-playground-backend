@@ -19,8 +19,9 @@ export const getDashboardStats = asyncHandler(
     const orgId     = req.query.orgId     as string;
     const mode      = req.query.mode      as "test" | "live" | undefined;
     const projectId = req.query.projectId as string | undefined;
+    const days      = Math.min(90, Math.max(1, parseInt((req.query.days as string) || "30", 10)));
 
-    const result = await getDashboardStatsService(req.user.userId, orgId, mode, projectId);
+    const result = await getDashboardStatsService(req.user.userId, orgId, mode, projectId, days);
 
     res.status(HTTP_STATUS.OK).json(
       apiResponse({ message: "Dashboard stats fetched successfully", data: result }),
