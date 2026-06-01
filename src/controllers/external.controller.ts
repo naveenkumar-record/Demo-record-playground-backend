@@ -202,6 +202,8 @@ export const createExternalAssessment = asyncHandler(async (req: Request, res: R
     questionSetType, skills,
   } = parsed.data;
 
+  const creationMethod = assessmentType === "AI Powered Assessment" ? "ai" : "custom";
+
   const assessment = await AssessmentModel.create({
     orgId:           apiKeyRecord.orgId,
     userId:          apiKeyRecord.userId,
@@ -210,7 +212,7 @@ export const createExternalAssessment = asyncHandler(async (req: Request, res: R
     name:            assessmentName,
     assessmentType,
     description,
-    creationMethod:  "custom",
+    creationMethod,
     isActive:        true,
     isPublished:     false,
     jobTitle,
@@ -232,7 +234,9 @@ export const createExternalAssessment = asyncHandler(async (req: Request, res: R
         assessmentId:    assessment.assessmentId,
         assessmentName:  assessment.name,
         assessmentType:  assessment.assessmentType,
+        creationMethod:  assessment.creationMethod,
         jobTitle:        assessment.jobTitle,
+        roleType:        assessment.roleType,
         totalMarks:      assessment.totalMarks,
         passMarks:       assessment.passMarks,
         duration:        assessment.duration,
