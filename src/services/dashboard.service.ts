@@ -26,12 +26,21 @@ export type StatTrend = {
   label: string;      // e.g. "+12%" or "-5%" or "0%"
 };
 
+export type StatColor = "blue" | "green" | "gray" | "orange" | "red";
+
 export type DashboardStats = {
   journeysInitiated: number;
   completed: number;
   notAttempted: number;
   stillInProgress: number;
   expired: number;
+  colors: {
+    journeysInitiated: StatColor;
+    completed: StatColor;
+    notAttempted: StatColor;
+    stillInProgress: StatColor;
+    expired: StatColor;
+  };
   trends: {
     journeysInitiated: StatTrend;
     completed: StatTrend;
@@ -66,6 +75,7 @@ export const getDashboardStatsService = async (
   orgId: string,
   mode?: "test" | "live",
   projectId?: string,
+  days: number = 30,
 ): Promise<DashboardStats> => {
   await resolveRole(userId, orgId);
 
@@ -76,6 +86,14 @@ export const getDashboardStatsService = async (
 
   const workflowIds = await WorkflowModel.distinct("workflowId", workflowFilter);
 
+  const statColors = {
+    journeysInitiated: "blue"   as const,
+    completed:         "green"  as const,
+    notAttempted:      "gray"   as const,
+    stillInProgress:   "orange" as const,
+    expired:           "red"    as const,
+  };
+
   if (workflowIds.length === 0) {
     const zero = { value: 0, direction: "flat" as const, label: "0%" };
     return {
@@ -84,6 +102,7 @@ export const getDashboardStatsService = async (
       notAttempted: 0,
       stillInProgress: 0,
       expired: 0,
+      colors: statColors,
       trends: {
         journeysInitiated: zero,
         completed: zero,
@@ -97,10 +116,10 @@ export const getDashboardStatsService = async (
   // ── date windows ───────────────────────────────────────────────────────────
   const now = new Date();
   const currentStart = new Date(now);
-  currentStart.setDate(now.getDate() - 30);
+  currentStart.setDate(now.getDate() - days);
 
   const previousStart = new Date(currentStart);
-  previousStart.setDate(currentStart.getDate() - 30);
+  previousStart.setDate(currentStart.getDate() - days);
   const previousEnd = currentStart;
 
   type StatusCount = { _id: string; count: number };
@@ -122,29 +141,30 @@ export const getDashboardStatsService = async (
   const cur = countByStatus(currentCounts);
   const prv = countByStatus(previousCounts);
 
-  // "completed" status = candidate finished all 3 videos
-  // "accepted" is legacy / voice flow — keep supporting both
-  const curCompleted    = (cur["completed"] ?? 0) + (cur["accepted"] ?? 0);
-  const curNotAttempted = cur["requested"] ?? 0;
-  const curExpired      = cur["expired"]   ?? 0;
-  const curTotal        = curCompleted + curNotAttempted + curExpired;
+  const curCompleted      = cur["completed"]  ?? 0;
+  const curInProgress     = cur["accepted"]   ?? 0;
+  const curNotAttempted   = cur["requested"]  ?? 0;
+  const curExpired        = cur["expired"]    ?? 0;
+  const curTotal          = curCompleted + curInProgress + curNotAttempted + curExpired;
 
-  const prvCompleted    = (prv["completed"] ?? 0) + (prv["accepted"] ?? 0);
-  const prvNotAttempted = prv["requested"] ?? 0;
-  const prvExpired      = prv["expired"]   ?? 0;
-  const prvTotal        = prvCompleted + prvNotAttempted + prvExpired;
+  const prvCompleted      = prv["completed"]  ?? 0;
+  const prvInProgress     = prv["accepted"]   ?? 0;
+  const prvNotAttempted   = prv["requested"]  ?? 0;
+  const prvExpired        = prv["expired"]    ?? 0;
+  const prvTotal          = prvCompleted + prvInProgress + prvNotAttempted + prvExpired;
 
   return {
     journeysInitiated: curTotal,
     completed: curCompleted,
     notAttempted: curNotAttempted,
-    stillInProgress: 0,
+    stillInProgress: curInProgress,
     expired: curExpired,
+    colors: statColors,
     trends: {
       journeysInitiated: computeTrend(curTotal, prvTotal),
       completed:         computeTrend(curCompleted, prvCompleted),
       notAttempted:      computeTrend(curNotAttempted, prvNotAttempted),
-      stillInProgress:   { value: 0, direction: "flat", label: "0%" },
+      stillInProgress:   computeTrend(curInProgress, prvInProgress),
       expired:           computeTrend(curExpired, prvExpired),
     },
   };
