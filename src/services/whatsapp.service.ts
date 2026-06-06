@@ -301,60 +301,7 @@ export const sendWhatsAppReplyTemplate = async ({
 };
 
 // ---------------------------------------------------------------------------
-// 3. Check if a phone number is registered on WhatsApp
-// ---------------------------------------------------------------------------
-export const checkWhatsAppNumber = async (phoneNumber: string): Promise<boolean> => {
-  if (!env.whatsappPhoneNumberId || !env.whatsappAccessToken) {
-    throw new ApiError(HTTP_STATUS.INTERNAL_SERVER_ERROR, "WhatsApp is not configured");
-  }
-
-  logger.info("WhatsApp: checking number registration", { phoneNumber });
-
-  let response: Response;
-  try {
-    response = await fetch(
-      `https://graph.facebook.com/v20.0/${env.whatsappPhoneNumberId}/contacts`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${env.whatsappAccessToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          blocking:    "wait",
-          contacts:    [phoneNumber],
-          force_check: true,
-        }),
-      },
-    );
-  } catch (networkError) {
-    logger.error("WhatsApp: network error checking number", {
-      phoneNumber,
-      error: networkError instanceof Error ? networkError.message : String(networkError),
-    });
-    throw new ApiError(HTTP_STATUS.INTERNAL_SERVER_ERROR, "Could not reach WhatsApp API");
-  }
-
-  const data = await response.json().catch(() => null) as any;
-
-  if (!response.ok) {
-    logger.error("WhatsApp: contacts API error", {
-      phoneNumber,
-      httpStatus: response.status,
-      error: data?.error,
-    });
-    throw new ApiError(HTTP_STATUS.INTERNAL_SERVER_ERROR, "WhatsApp contacts check failed");
-  }
-
-  const contact = data?.contacts?.[0];
-  const isValid = contact?.status === "valid";
-
-  logger.info("WhatsApp: number check result", { phoneNumber, status: contact?.status, isValid });
-  return isValid;
-};
-
-// ---------------------------------------------------------------------------
-// 4. Plain text message — kept as fallback (not used in main flow anymore)
+// 3. Plain text message — kept as fallback (not used in main flow anymore)
 // ---------------------------------------------------------------------------
 export const sendWhatsAppTextMessage = async ({
   to,
