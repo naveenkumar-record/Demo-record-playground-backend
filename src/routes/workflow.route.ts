@@ -3,7 +3,6 @@ import { requireAuth } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import { workflowValidation } from "../validations/workflow.validation";
 import {
-  checkWhatsApp,
   createWorkflow,
   createWorkflowCandidates,
   listWorkflowSkills,
@@ -20,7 +19,6 @@ router.use(requireAuth);
 router.get("/", validate(workflowValidation.list), listWorkflows);
 router.get("/skills/search", searchWorkflowSkills);
 router.get("/skills", listWorkflowSkills);
-router.post("/check-whatsapp", checkWhatsApp);
 router.post("/", validate(workflowValidation.create), createWorkflow);
 router.post(
   "/:workflowId/candidates",

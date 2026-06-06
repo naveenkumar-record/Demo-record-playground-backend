@@ -12,7 +12,6 @@ import {
   listWorkflowsService,
   searchWorkflowSkillsService,
 } from "../services/workflow.service";
-import { checkWhatsAppNumber } from "../services/whatsapp.service";
 
 const unauthorized = (res: Response) =>
   res
@@ -125,27 +124,3 @@ export const createWorkflowCandidates = asyncHandler(
   },
 );
 
-// POST /workflows/check-whatsapp
-export const checkWhatsApp = asyncHandler(
-  async (req: AuthenticatedRequest, res: Response) => {
-    if (!req.user) { unauthorized(res); return; }
-
-    const { phoneNumber } = req.body as { phoneNumber?: string };
-    if (!phoneNumber?.trim()) {
-      throw new ApiError(HTTP_STATUS.BAD_REQUEST, "phoneNumber is required");
-    }
-
-    // Normalise: strip non-digits, prepend +91 if 10-digit Indian number
-    const digits = phoneNumber.replace(/[^\d]/g, "");
-    const normalised = digits.startsWith("91") ? `+${digits}` : `+91${digits}`;
-
-    const isOnWhatsApp = await checkWhatsAppNumber(normalised);
-
-    res.status(HTTP_STATUS.OK).json(
-      apiResponse({
-        message: isOnWhatsApp ? "Number is registered on WhatsApp" : "Number is not on WhatsApp",
-        data: { isOnWhatsApp, phoneNumber: normalised },
-      }),
-    );
-  },
-);
