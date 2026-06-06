@@ -74,10 +74,7 @@ export const assessmentValidation = {
       skills:          z.array(z.string().trim().min(1).max(80)).max(5).optional(),
       // Question Preferences
       questionSetType: z.string().trim().max(80).optional(),
-      totalMarks:      z.number().min(0).optional(),
-      passMarks:       z.number().min(0).optional(),
-      duration:        z.number().min(0).optional(),
-      difficulty:      z.string().trim().max(30).optional(),
+      // totalMarks, passMarks, duration, difficulty are fixed — ignored even if sent
     }),
   }),
 
@@ -105,10 +102,7 @@ export const assessmentValidation = {
       experienceRange: z.string().trim().max(50).optional(),
       skills:          z.array(z.string().trim().min(1).max(80)).max(5).optional(),
       questionSetType: z.string().trim().max(80).optional(),
-      totalMarks:      z.number().min(0).optional(),
-      passMarks:       z.number().min(0).optional(),
-      duration:        z.number().min(0).optional(),
-      difficulty:      z.string().trim().max(30).optional(),
+      // totalMarks, passMarks, duration, difficulty are fixed — ignored even if sent
       sections:        z.array(sectionSchema).max(20).optional(),
       codingProblems:  z.array(codingProblemSchema).max(20).optional(),
       isPublished:     z.boolean().optional(),
