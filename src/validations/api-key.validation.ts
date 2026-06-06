@@ -15,6 +15,7 @@ export const apiKeyValidation = {
       name: z.string().min(1, "Name is required").max(100),
       mode: z.enum(["test", "live"]),
       projectId: z.string().optional(),
+      emailNotificationsEnabled: z.boolean().optional(),
     }),
   }),
 

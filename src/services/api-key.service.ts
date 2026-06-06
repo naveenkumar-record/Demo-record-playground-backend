@@ -27,7 +27,12 @@ const generateSecretKey = (mode: "test" | "live") => `sk_${mode}_${crypto.random
 export const createApiKeyService = async (
   userId: string,
   orgId: string,
-  data: { name: string; mode: "test" | "live"; projectId?: string },
+  data: {
+    name: string;
+    mode: "test" | "live";
+    projectId?: string;
+    emailNotificationsEnabled?: boolean;
+  },
 ) => {
   const role = await resolveRole(userId, orgId);
   if (role === "reader") {
@@ -44,6 +49,7 @@ export const createApiKeyService = async (
     mode: data.mode,
     isActive: true,
     projectId: data.projectId ?? "",
+    emailNotificationsEnabled: data.emailNotificationsEnabled ?? false,
   });
 
   // Return the full document including secretKey — shown only once

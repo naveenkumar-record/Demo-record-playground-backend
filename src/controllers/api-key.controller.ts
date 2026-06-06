@@ -37,9 +37,14 @@ export const createApiKey = asyncHandler(
     if (!req.user) { unauthorized(res); return; }
 
     const orgId = String(req.query.orgId ?? "");
-    const { name, mode, projectId } = req.body as { name: string; mode: "test" | "live"; projectId?: string };
+    const { name, mode, projectId, emailNotificationsEnabled } = req.body as {
+      name: string;
+      mode: "test" | "live";
+      projectId?: string;
+      emailNotificationsEnabled?: boolean;
+    };
 
-    const key = await createApiKeyService(req.user.userId, orgId, { name, mode, projectId });
+    const key = await createApiKeyService(req.user.userId, orgId, { name, mode, projectId, emailNotificationsEnabled });
 
     res.status(HTTP_STATUS.CREATED).json(
       apiResponse({ message: "API key created successfully", data: key }),
