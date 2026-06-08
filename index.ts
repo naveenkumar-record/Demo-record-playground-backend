@@ -12,6 +12,8 @@ const startServer = async (): Promise<void> => {
   });
 };
 
+
+
 startServer().catch((error: unknown) => {
   logger.error("Failed to start server", error);
   process.exit(1);
