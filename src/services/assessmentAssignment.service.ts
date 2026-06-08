@@ -1,5 +1,5 @@
 import { AssessmentAssignmentModel, CandidateRecord } from "../models/assessmentAssignment.model";
-import { AssessmentModel } from "../models/assessment.model";
+import { getAssessmentModel, resolveAssessmentModel } from "../models/assessment.model";
 import { CandidateSessionModel } from "../models/candidateSession.model";
 import { emailService } from "./email.service";
 import { assessmentInviteTemplate } from "../views/email-templates";
@@ -107,7 +107,8 @@ export const createAssignmentService = async (payload: {
 
   // Send invite emails to all newly assigned candidates (fire-and-forget)
   if (candidateRecords.length > 0) {
-    const assessment = await AssessmentModel.findOne({ assessmentId: payload.assessmentId }).lean();
+    const aModel = await resolveAssessmentModel(payload.assessmentId, payload.orgId);
+    const assessment = await aModel.findOne({ assessmentId: payload.assessmentId }).lean();
     if (assessment) {
       await Promise.allSettled(
         candidateRecords.map((candidate) => {
@@ -158,7 +159,7 @@ export const listOrgAssignmentsService = async (
 
   if (mode) {
     // Resolve which assessmentIds belong to this mode
-    const assessments = await AssessmentModel.find({ orgId, mode }, { assessmentId: 1 }).lean();
+    const assessments = await getAssessmentModel(mode).find({ orgId, mode }, { assessmentId: 1 }).lean();
     const ids = assessments.map((a) => a.assessmentId);
     filter = { orgId, assessmentId: { $in: ids } };
   }

@@ -1,4 +1,4 @@
-import { WorkflowModel, WorkflowVerificationMethod } from "../models/workflow.model";
+import { WorkflowModel, WorkflowVerificationMethod, getWorkflowModel, findWorkflowAcrossConns } from "../models/workflow.model";
 import crypto from "crypto";
 import { SkillModel } from "../models/skill.model";
 import { WorkflowCandidateModel } from "../models/workflow-candidate.model";
@@ -227,7 +227,7 @@ export const createWorkflowService = async (
     throw new ApiError(HTTP_STATUS.BAD_REQUEST, `Invalid skill selected: ${invalidSkillId}`);
   }
 
-  const workflow = await WorkflowModel.create({
+  const workflow = await getWorkflowModel(input.mode ?? "test").create({
     orgId: input.orgId,
     userId,
     name: input.name,
@@ -256,7 +256,7 @@ export const createWorkflowCandidatesService = async (
   candidates: CreateWorkflowCandidateInput[],
   languageOverride?: string,
 ) => {
-  const workflow = await WorkflowModel.findOne({ workflowId });
+  const workflow = await findWorkflowAcrossConns({ workflowId });
   if (!workflow) {
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Workflow not found");
   }
@@ -474,9 +474,10 @@ export const listWorkflowsService = async (
   if (mode)              filter.mode      = mode;
   if (projectId?.trim()) filter.projectId = projectId.trim();
 
+  const WorkflowDbModel = getWorkflowModel(mode ?? "live");
   const [total, workflows] = await Promise.all([
-    WorkflowModel.countDocuments(filter),
-    WorkflowModel.find(filter)
+    WorkflowDbModel.countDocuments(filter),
+    WorkflowDbModel.find(filter)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)

@@ -1,5 +1,6 @@
 import crypto from "crypto";
-import { Schema, model } from "mongoose";
+import { Schema, model, Model } from "mongoose";
+import { testConn } from "../config/database";
 
 export type RecordStudioSkillEntry = {
   skillId: string;
@@ -57,7 +58,16 @@ const recordStudioRecordSchema = new Schema<RecordStudioRecordDocument>(
 
 recordStudioRecordSchema.index({ orgId: 1, userEmail: 1 });
 
-export const RecordStudioRecordModel = model<RecordStudioRecordDocument>(
+// Live model uses the default mongoose connection (MONGO_URI).
+// Test model uses the dedicated test connection (MONGO_TEST_URI).
+export const RecordStudioRecordModel     = model<RecordStudioRecordDocument>(
   "RecordStudioRecord",
-  recordStudioRecordSchema
+  recordStudioRecordSchema,
 );
+const RecordStudioRecordTestModel        = testConn.model<RecordStudioRecordDocument>(
+  "RecordStudioRecord",
+  recordStudioRecordSchema,
+);
+
+export const getRecordStudioRecordModel = (mode: "test" | "live"): Model<RecordStudioRecordDocument> =>
+  mode === "test" ? RecordStudioRecordTestModel : RecordStudioRecordModel;

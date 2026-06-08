@@ -1,5 +1,5 @@
 import QuestionModel, { type QuestionType, type Difficulty } from "../models/question.model";
-import { AssessmentModel }           from "../models/assessment.model";
+import { resolveAssessmentModel } from "../models/assessment.model";
 import { MemberOrganizationModel }   from "../models/member-organization.model";
 import { MemberUserAccessModel }     from "../models/member-user-access.model";
 import { ApiError }                  from "../utils/api-error";
@@ -67,7 +67,8 @@ const resolveRole = async (userId: string, orgId: string): Promise<RequesterRole
 
 // Verify assessment belongs to org without using _id
 const requireAssessment = async (assessmentId: string, orgId: string) => {
-  const exists = await AssessmentModel.exists({ assessmentId, orgId });
+  const model = await resolveAssessmentModel(assessmentId, orgId);
+  const exists = await model.exists({ assessmentId, orgId });
   if (!exists) throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
 };
 

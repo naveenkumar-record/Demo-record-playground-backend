@@ -1,6 +1,6 @@
 import { SkillModel } from "../models/skill.model";
 import {
-  RecordStudioRecordModel,
+  getRecordStudioRecordModel,
   RecordStudioSkillEntry,
 } from "../models/record-studio-record.model";
 
@@ -50,7 +50,7 @@ export const submitRecordStudioRecord = async ({
   userEmail,
 }: SubmitRecordParams) => {
   if (webhookEventId) {
-    const existingRecord = await RecordStudioRecordModel.findOne({ webhookEventId });
+    const existingRecord = await getRecordStudioRecordModel(mode).findOne({ webhookEventId });
     if (existingRecord) {
       return {
         recordId: existingRecord.recordId,
@@ -64,7 +64,7 @@ export const submitRecordStudioRecord = async ({
     }
   }
 
-  const record = await RecordStudioRecordModel.create({
+  const record = await getRecordStudioRecordModel(mode).create({
     webhookEventId,
     orgId,
     keyId,

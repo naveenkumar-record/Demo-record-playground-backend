@@ -1,5 +1,5 @@
 import { WorkflowCandidateModel } from "../models/workflow-candidate.model";
-import { WorkflowModel } from "../models/workflow.model";
+import { findWorkflowsManyAcrossConns } from "../models/workflow.model";
 import { InterviewResultModel } from "../models/interview-result.model";
 import { InterviewModel } from "../models/interview.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
@@ -90,10 +90,10 @@ export const listRequestsService = async (
 
   // Fetch workflow names
   const workflowIds = [...new Set(candidates.map((c) => c.workflowId))];
-  const workflows = await WorkflowModel.find(
+  const workflows = await findWorkflowsManyAcrossConns(
     { workflowId: { $in: workflowIds } },
     { _id: 0, workflowId: 1, name: 1 },
-  ).lean();
+  );
   const workflowNameById = new Map(workflows.map((w) => [w.workflowId, w.name]));
 
   // Fetch interview results for completed candidates
@@ -177,10 +177,10 @@ export const getRequestDetailService = async (
   await resolveOrgAccess(userId, candidate.orgId);
 
   // Workflow name
-  const workflow = await WorkflowModel.findOne(
+  const workflow = await findWorkflowsManyAcrossConns(
     { workflowId: candidate.workflowId },
     { _id: 0, name: 1 },
-  ).lean();
+  ).then(r => r[0] ?? null);
 
   // Interview result
   const resultDoc = await InterviewResultModel.findOne({
@@ -302,10 +302,10 @@ export const listLogsService = async (
 
   // Fetch workflow names
   const workflowIds = [...new Set(candidates.map((c) => c.workflowId))];
-  const workflows = await WorkflowModel.find(
+  const workflows = await findWorkflowsManyAcrossConns(
     { workflowId: { $in: workflowIds } },
     { _id: 0, workflowId: 1, name: 1 },
-  ).lean();
+  );
   const workflowNameById = new Map(workflows.map((w) => [w.workflowId, w.name]));
 
   let logs: LogItem[] = candidates.map((c) => ({
@@ -345,10 +345,10 @@ export const resendCandidateService = async (
   await resolveOrgAccess(userId, candidate.orgId);
 
   // Fetch workflow details for the message template params
-  const workflow = await WorkflowModel.findOne(
+  const workflow = await findWorkflowsManyAcrossConns(
     { workflowId: candidate.workflowId },
     { _id: 0, jobTitle: 1, location: 1, experienceRange: 1 },
-  ).lean();
+  ).then(r => r[0] ?? null);
 
   // Fetch org name for the message
   const org = await MemberOrganizationModel.findOne(
