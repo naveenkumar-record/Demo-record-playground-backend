@@ -14,6 +14,7 @@ import {
   toggleAssessmentActive,
   deleteAssessment,
   getAssessmentOverview,
+  getRecentSessions,
 } from "../controllers/assessment.controller";
 import {
   createAssignment,
@@ -21,6 +22,7 @@ import {
   listOrgAssignments,
   checkDuplicates,
   getAssignmentDetail,
+  getCandidateSession,
 } from "../controllers/assessmentAssignment.controller";
 import {
   listQuestions,
@@ -40,6 +42,9 @@ router.post("/",   validate(assessmentValidation.create), createAssessment);
 // Overview dashboard — must be before /:assessmentId param route
 router.get("/overview", validate(assessmentValidation.overview), getAssessmentOverview);
 
+// Recent completed sessions for dashboard
+router.get("/recent-sessions", validate(assessmentValidation.recentSessions), getRecentSessions);
+
 // ── Assignment routes (must be before /:assessmentId param routes) ────────────
 
 // List all assignments org-wide
@@ -54,6 +59,13 @@ router.get(
   "/assignments/:assignmentId",
   validate(assignmentValidation.detail),
   getAssignmentDetail,
+);
+
+// Full candidate session analytics
+router.get(
+  "/candidate-session/:candidateId",
+  validate(assignmentValidation.candidateSession),
+  getCandidateSession,
 );
 
 // Single assessment (GET before DELETE to avoid route collision)

@@ -14,6 +14,7 @@ import {
   toggleAssessmentActiveService,
   deleteAssessmentService,
   getAssessmentOverviewService,
+  getRecentSessionsService,
 } from "../services/assessment.service";
 
 const unauthorized = (res: Response) =>
@@ -145,5 +146,20 @@ export const getAssessmentOverview = asyncHandler(async (req: AuthenticatedReque
 
   res.status(HTTP_STATUS.OK).json(
     apiResponse({ message: "Overview fetched successfully", data: { overview } }),
+  );
+});
+
+// GET /assessments/recent-sessions?orgId=xxx&mode=live&limit=10
+export const getRecentSessions = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) { unauthorized(res); return; }
+
+  const orgId = req.query.orgId as string;
+  const mode  = (req.query.mode  as "test" | "live" | undefined) ?? "live";
+  const limit = Math.min(Number(req.query.limit ?? 10), 50);
+
+  const sessions = await getRecentSessionsService(req.user.userId, orgId, mode, limit);
+
+  res.status(HTTP_STATUS.OK).json(
+    apiResponse({ message: "Recent sessions fetched successfully", data: { sessions } }),
   );
 });
