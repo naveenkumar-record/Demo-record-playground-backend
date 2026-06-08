@@ -12,6 +12,7 @@ export type ApiKeyDocument = {
   isActive: boolean;
   verifiedProfiles: number;
   totalRequests: string;
+  emailNotificationsEnabled: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -29,6 +30,7 @@ const apiKeySchema = new Schema<ApiKeyDocument>(
     isActive: { type: Boolean, required: true, default: true },
     verifiedProfiles: { type: Number, default: 0 },
     totalRequests: { type: String, default: "0" },
+    emailNotificationsEnabled: { type: Boolean, default: false },
   },
   { timestamps: true, collection: "whitecollar_api_keys" },
 );
