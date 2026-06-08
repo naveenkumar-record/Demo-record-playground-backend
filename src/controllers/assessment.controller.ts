@@ -15,6 +15,8 @@ import {
   deleteAssessmentService,
   getAssessmentOverviewService,
   getRecentSessionsService,
+  listSmartAiAssessmentsService,
+  getSmartAiAssessmentSessionsService,
 } from "../services/assessment.service";
 
 const unauthorized = (res: Response) =>
@@ -161,5 +163,28 @@ export const getRecentSessions = asyncHandler(async (req: AuthenticatedRequest, 
 
   res.status(HTTP_STATUS.OK).json(
     apiResponse({ message: "Recent sessions fetched successfully", data: { sessions } }),
+  );
+});
+
+// GET /assessments/smart-ai?orgId=xxx&mode=live
+export const listSmartAiAssessments = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) { unauthorized(res); return; }
+  const orgId = req.query.orgId as string;
+  const mode  = (req.query.mode as "test" | "live" | undefined) ?? "live";
+  const assessments = await listSmartAiAssessmentsService(req.user.userId, orgId, mode);
+  res.status(HTTP_STATUS.OK).json(
+    apiResponse({ message: "Smart AI assessments fetched", data: { assessments } }),
+  );
+});
+
+// GET /assessments/smart-ai/:assessmentId/sessions?orgId=xxx&mode=live
+export const getSmartAiSessions = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) { unauthorized(res); return; }
+  const { assessmentId } = req.params as { assessmentId: string };
+  const orgId = req.query.orgId as string;
+  const mode  = (req.query.mode as "test" | "live" | undefined) ?? "live";
+  const sessions = await getSmartAiAssessmentSessionsService(req.user.userId, orgId, assessmentId, mode);
+  res.status(HTTP_STATUS.OK).json(
+    apiResponse({ message: "Smart AI sessions fetched", data: { sessions } }),
   );
 });

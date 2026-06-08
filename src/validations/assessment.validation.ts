@@ -126,6 +126,15 @@ export const assessmentValidation = {
     }),
   }),
 
+  listSmartAi: z.object({
+    query: orgIdQuery.extend({ mode: z.enum(["test", "live"]).optional() }),
+  }),
+
+  smartAiSessions: z.object({
+    params: z.object({ assessmentId: z.string().min(1) }),
+    query:  orgIdQuery.extend({ mode: z.enum(["test", "live"]).optional() }),
+  }),
+
   toggleActive: z.object({
     params: z.object({ assessmentId: z.string().min(1) }),
     query:  orgIdQuery,

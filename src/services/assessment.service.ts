@@ -6,8 +6,9 @@ import {
   getAssessmentModel,
   resolveAssessmentModel,
 } from "../models/assessment.model";
-import { getAssignmentModel }       from "../models/assessmentAssignment.model";
-import { getCandidateSessionModel } from "../models/candidateSession.model";
+import { getAssignmentModel }          from "../models/assessmentAssignment.model";
+import { getCandidateSessionModel }    from "../models/candidateSession.model";
+import { getSmartAiAssessmentModel }   from "../models/smartAiAssessment.model";
 import { MemberOrganizationModel }  from "../models/member-organization.model";
 import { MemberUserAccessModel }    from "../models/member-user-access.model";
 import { ApiError }                  from "../utils/api-error";
@@ -426,6 +427,56 @@ async function getModeStats(
   };
 }
 
+/** Stats for Smart AI assessments — stored in `smartAi_assessment`, not `whitecollar_assessments`.
+ *  Assigned = users array length; sessions linked by assessmentId string. */
+async function getSmartAiStats(
+  orgId:  string,
+  dbMode: "test" | "live",
+): Promise<AssessmentModeStats & { assessmentIds: string[]; assignedCount: number; startedCount: number; completedCount: number; passedCount: number }> {
+  const SmartModel = getSmartAiAssessmentModel(dbMode);
+
+  const smartDocs = await SmartModel.find(
+    { orgId },
+    { assessmentId: 1, users: 1 },
+  ).lean();
+
+  if (smartDocs.length === 0) {
+    return { mode: "Smart AI", subtitle: "JD / resume / hybrid automation", created: 0, assigned: 0, completed: 0, avgScore: 0, passRate: 0, assessmentIds: [], assignedCount: 0, startedCount: 0, completedCount: 0, passedCount: 0 };
+  }
+
+  const smartAssessmentIds = smartDocs.map((d) => d.assessmentId);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const totalAssigned = smartDocs.reduce((sum, d) => sum + ((d as any).users?.length ?? 0), 0);
+
+  const SessionModel = getCandidateSessionModel(dbMode);
+  const sf = { assessmentId: { $in: smartAssessmentIds } };
+
+  const [started, completed, passed, avgArr] = await Promise.all([
+    SessionModel.countDocuments({ ...sf, status: { $in: STARTED_STATUSES } }),
+    SessionModel.countDocuments({ ...sf, status: { $in: COMPLETED_STATUSES } }),
+    SessionModel.countDocuments({ ...sf, passed: true }),
+    SessionModel.aggregate([
+      { $match: { ...sf, score: { $exists: true, $ne: null } } },
+      { $group: { _id: null, avg: { $avg: "$score" } } },
+    ]),
+  ]);
+
+  return {
+    mode:          "Smart AI",
+    subtitle:      "JD / resume / hybrid automation",
+    created:       smartDocs.length,
+    assigned:      totalAssigned,
+    completed,
+    avgScore:      Math.round(avgArr[0]?.avg ?? 0),
+    passRate:      completed > 0 ? Math.round((passed / completed) * 100) : 0,
+    assessmentIds: smartAssessmentIds,
+    assignedCount: totalAssigned,
+    startedCount:  started,
+    completedCount: completed,
+    passedCount:   passed,
+  };
+}
+
 export const getAssessmentOverviewService = async (
   userId: string,
   orgId:  string,
@@ -433,49 +484,43 @@ export const getAssessmentOverviewService = async (
 ): Promise<AssessmentOverview> => {
   await resolveRole(userId, orgId);
 
-  // Fetch all assessments for this org from the correct DB.
-  // No mode field filter — the DB connection already separates test vs live.
-  const assessments = await getAssessmentModel(mode ?? "live").find(
+  const dbMode = mode ?? "live";
+
+  // ── Whitecollar assessments (AI Powered + Customized) ──────────────────────
+  const assessments = await getAssessmentModel(dbMode).find(
     { orgId },
     { assessmentId: 1, assessmentType: 1, creationMethod: 1 },
   ).lean();
 
-  const totalAssessments = assessments.length;
-
-  // Bucket by creation method
+  // Bucket: AI Powered vs Customized (Smart AI comes from its own collection)
   const aiIds:     string[] = [];
   const customIds: string[] = [];
-  const smartIds:  string[] = [];
 
   for (const a of assessments) {
-    const t = (a.assessmentType ?? "").toLowerCase();
-    if (t.includes("smart"))             smartIds.push(a.assessmentId);
-    else if (a.creationMethod === "ai")  aiIds.push(a.assessmentId);
-    else                                 customIds.push(a.assessmentId);
+    if (a.creationMethod === "ai") aiIds.push(a.assessmentId);
+    else                           customIds.push(a.assessmentId);
   }
 
-  const allIds        = assessments.map((a) => a.assessmentId);
-  const AssignmentModel = getAssignmentModel(mode ?? "live");
+  const allWhitecollarIds = assessments.map((a) => a.assessmentId);
+  const AssignmentModel   = getAssignmentModel(dbMode);
 
-  // Total assigned candidates (from AssignmentModel)
+  // Assigned count for whitecollar assessments (from AssignmentModel)
   const assignedAgg = await AssignmentModel.aggregate<{ total: number }>([
-    { $match: { orgId, assessmentId: { $in: allIds } } },
+    { $match: { orgId, assessmentId: { $in: allWhitecollarIds } } },
     { $group: { _id: null, total: { $sum: "$totalCandidates" } } },
   ]);
-  const totalAssigned = assignedAgg[0]?.total ?? 0;
+  const whitecollarAssigned = assignedAgg[0]?.total ?? 0;
 
-  // Get all candidateIds for session lookups — avoids assessmentId ObjectId casting
-  const allCandidateIds = await getCandidateIds(AssignmentModel, orgId, allIds);
-  const cf = { candidateId: { $in: allCandidateIds } };
+  // CandidateIds for session lookups (avoids ObjectId casting)
+  const allCandidateIds = await getCandidateIds(AssignmentModel, orgId, allWhitecollarIds);
+  const cf              = { candidateId: { $in: allCandidateIds } };
+  const SessionModel    = getCandidateSessionModel(dbMode);
 
-  // Use the correct DB connection for sessions (test sessions live in the test DB)
-  const SessionModel = getCandidateSessionModel(mode ?? "live");
-  const dbMode = mode ?? "live";
-
+  // ── Run all queries in parallel ────────────────────────────────────────────
   const [
-    totalStarted,
-    totalCompleted,
-    totalPassed,
+    wcStarted,
+    wcCompleted,
+    wcPassed,
     aiStats,
     customStats,
     smartStats,
@@ -489,10 +534,17 @@ export const getAssessmentOverviewService = async (
     allCandidateIds.length > 0
       ? SessionModel.countDocuments({ ...cf, passed: true })
       : Promise.resolve(0),
-    getModeStats("AI Powered",  "JD based assessments",           aiIds,     AssignmentModel, orgId, dbMode),
-    getModeStats("Customized",  "Manual question papers",          customIds, AssignmentModel, orgId, dbMode),
-    getModeStats("Smart AI",    "JD / resume / hybrid automation", smartIds,  AssignmentModel, orgId, dbMode),
+    getModeStats("AI Powered", "JD based assessments",           aiIds,     AssignmentModel, orgId, dbMode),
+    getModeStats("Customized", "Manual question papers",          customIds, AssignmentModel, orgId, dbMode),
+    getSmartAiStats(orgId, dbMode),
   ]);
+
+  // ── Merge totals across all three sections ─────────────────────────────────
+  const totalAssessments = assessments.length + smartStats.created;
+  const totalAssigned    = whitecollarAssigned + smartStats.assignedCount;
+  const totalStarted     = wcStarted  + smartStats.startedCount;
+  const totalCompleted   = wcCompleted + smartStats.completedCount;
+  const totalPassed      = wcPassed   + smartStats.passedCount;
 
   return {
     stats: {
@@ -510,6 +562,102 @@ export const getAssessmentOverviewService = async (
     },
     modeStats: [aiStats, customStats, smartStats],
   };
+};
+
+// ── Smart AI assessment list + candidate sessions ─────────────────────────────
+
+export type SmartAiAssessmentItem = {
+  assessmentId: string;
+  jobTitle:     string;
+  type:         string;
+  status:       string;
+  createdAt:    string;
+  totalUsers:   number;
+};
+
+export const listSmartAiAssessmentsService = async (
+  userId: string,
+  orgId:  string,
+  mode:   "test" | "live" = "live",
+): Promise<SmartAiAssessmentItem[]> => {
+  await resolveRole(userId, orgId);
+  const docs = await getSmartAiAssessmentModel(mode)
+    .find({ orgId }, { assessmentId: 1, jobTitle: 1, type: 1, status: 1, users: 1, createdAt: 1 })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return docs.map((d: any) => ({
+    assessmentId: d.assessmentId,
+    jobTitle:     d.jobTitle     ?? "Untitled",
+    type:         d.type         ?? "technical",
+    status:       d.status       ?? "draft",
+    createdAt:    d.createdAt?.toISOString?.() ?? "",
+    totalUsers:   d.users?.length ?? 0,
+  }));
+};
+
+export type SmartAiCandidateSession = {
+  candidateId:  string;
+  name:         string;
+  email:        string;
+  status:       string;
+  passed:       boolean | null;
+  score:        number | null;
+  assignedAt:   string | null;
+  submittedAt:  string | null;
+};
+
+export const getSmartAiAssessmentSessionsService = async (
+  userId:       string,
+  orgId:        string,
+  assessmentId: string,
+  mode:         "test" | "live" = "live",
+): Promise<SmartAiCandidateSession[]> => {
+  await resolveRole(userId, orgId);
+
+  // Verify assessment belongs to this org
+  const assessment = await getSmartAiAssessmentModel(mode)
+    .findOne({ assessmentId, orgId }, { users: 1, createdAt: 1 })
+    .lean();
+  if (!assessment) return [];
+
+  // Get sessions for this assessment from candidatesessions
+  const SessionModel = getCandidateSessionModel(mode);
+  const sessions = await SessionModel.find(
+    { assessmentId },
+    { candidateId: 1, candidate: 1, status: 1, passed: 1, score: 1, createdAt: 1, submittedAt: 1 },
+  ).lean();
+
+  // Build a map of email → user from assessment.users for fallback name/email
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const usersMap = new Map((assessment as any).users?.map((u: any) => [u.email, u]) ?? []);
+
+  if (sessions.length > 0) {
+    return sessions.map((s) => ({
+      candidateId: s.candidateId,
+      name:        s.candidate?.name  ?? "—",
+      email:       s.candidate?.email ?? "—",
+      status:      s.status,
+      passed:      s.passed ?? null,
+      score:       s.score  ?? null,
+      assignedAt:  s.createdAt?.toISOString?.() ?? null,
+      submittedAt: s.submittedAt?.toISOString?.() ?? null,
+    }));
+  }
+
+  // Fallback: show users from assessment with no session yet
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (assessment as any).users?.map((u: any) => ({
+    candidateId: "",
+    name:        u.name  ?? "—",
+    email:       u.email ?? "—",
+    status:      "pending",
+    passed:      null,
+    score:       null,
+    assignedAt:  (assessment as any).createdAt?.toISOString?.() ?? null,
+    submittedAt: null,
+  })) ?? [];
 };
 
 // ── Recent sessions for dashboard ─────────────────────────────────────────────
