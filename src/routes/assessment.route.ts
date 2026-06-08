@@ -15,6 +15,8 @@ import {
   deleteAssessment,
   getAssessmentOverview,
   getRecentSessions,
+  listSmartAiAssessments,
+  getSmartAiSessions,
 } from "../controllers/assessment.controller";
 import {
   createAssignment,
@@ -44,6 +46,10 @@ router.get("/overview", validate(assessmentValidation.overview), getAssessmentOv
 
 // Recent completed sessions for dashboard
 router.get("/recent-sessions", validate(assessmentValidation.recentSessions), getRecentSessions);
+
+// Smart AI assessments list + candidate sessions
+router.get("/smart-ai", validate(assessmentValidation.listSmartAi), listSmartAiAssessments);
+router.get("/smart-ai/:assessmentId/sessions", validate(assessmentValidation.smartAiSessions), getSmartAiSessions);
 
 // ── Assignment routes (must be before /:assessmentId param routes) ────────────
 
