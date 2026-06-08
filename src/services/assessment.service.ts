@@ -3,6 +3,8 @@ import {
   AssessmentCreationMethod,
   AssessmentSection,
   CodingProblem,
+  getAssessmentModel,
+  resolveAssessmentModel,
 } from "../models/assessment.model";
 import { CandidateSessionModel }    from "../models/candidateSession.model";
 import { MemberOrganizationModel }  from "../models/member-organization.model";
@@ -73,7 +75,10 @@ export type CreateAssessmentInput = {
   experienceRange?: string;
   skills?:          string[];
   questionSetType?: string;
-  // totalMarks, passMarks, duration, difficulty are always fixed (100 / 60 / 75 / Medium)
+  totalMarks?:      number;
+  passMarks?:       number;
+  duration?:        number;
+  difficulty?:      string;
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -120,9 +125,10 @@ export const listAssessmentsService = async (
   if (mode)              filter.mode      = mode;
   if (projectId?.trim()) filter.projectId = projectId.trim();
 
+  const AssessmentDbModel = getAssessmentModel(mode ?? "live");
   const [total, assessments] = await Promise.all([
-    AssessmentModel.countDocuments(filter),
-    AssessmentModel.find(filter)
+    AssessmentDbModel.countDocuments(filter),
+    AssessmentDbModel.find(filter)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -142,7 +148,8 @@ export const getAssessmentByIdService = async (
 ): Promise<AssessmentItem> => {
   await resolveRole(userId, orgId);
 
-  const assessment = await AssessmentModel.findOne({ assessmentId, orgId }).lean();
+  const model = await resolveAssessmentModel(assessmentId, orgId);
+  const assessment = await model.findOne({ assessmentId, orgId }).lean();
   if (!assessment) {
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
   }
@@ -158,7 +165,7 @@ export const createAssessmentService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot create assessments");
   }
 
-  const assessment = await AssessmentModel.create({
+  const assessment = await getAssessmentModel(input.mode ?? "test").create({
     orgId:           input.orgId,
     userId,
     name:            input.name,
@@ -173,10 +180,10 @@ export const createAssessmentService = async (
     experienceRange: input.experienceRange?.trim() ?? "",
     skills:          input.skills                  ?? [],
     questionSetType: input.questionSetType?.trim() ?? "",
-    totalMarks:      100,
-    passMarks:       60,
-    duration:        75,
-    difficulty:      "Medium",
+    totalMarks:      input.totalMarks              ?? 100,
+    passMarks:       input.passMarks               ?? 65,
+    duration:        input.duration                ?? 75,
+    difficulty:      input.difficulty?.trim()      ?? "",
     sections:        [],
     codingProblems:  [],
   });
@@ -195,7 +202,8 @@ export const updateKnowledgeAssessmentService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot modify assessments");
   }
 
-  const assessment = await AssessmentModel.findOneAndUpdate(
+  const aModel = await resolveAssessmentModel(assessmentId, orgId);
+  const assessment = await aModel.findOneAndUpdate(
     { assessmentId, orgId },
     { $set: { sections } },
     { new: true },
@@ -215,7 +223,8 @@ export const publishAssessmentService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot publish assessments");
   }
 
-  const assessment = await AssessmentModel.findOneAndUpdate(
+  const aModel = await resolveAssessmentModel(assessmentId, orgId);
+  const assessment = await aModel.findOneAndUpdate(
     { assessmentId, orgId },
     { $set: { isPublished: true, isActive: true } },
     { new: true },
@@ -235,7 +244,8 @@ export const toggleAssessmentActiveService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot modify assessments");
   }
 
-  const assessment = await AssessmentModel.findOne({ assessmentId, orgId });
+  const aModel = await resolveAssessmentModel(assessmentId, orgId);
+  const assessment = await aModel.findOne({ assessmentId, orgId });
   if (!assessment) throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
 
   assessment.isActive = !assessment.isActive;
@@ -251,7 +261,10 @@ export type UpdateAssessmentInput = {
   experienceRange?: string;
   skills?:          string[];
   questionSetType?: string;
-  // totalMarks, passMarks, duration, difficulty are fixed and cannot be updated
+  totalMarks?:      number;
+  passMarks?:       number;
+  duration?:        number;
+  difficulty?:      string;
   sections?:        AssessmentSection[];
   codingProblems?:  CodingProblem[];
   isPublished?:     boolean;
@@ -273,13 +286,17 @@ export const updateAssessmentService = async (
   if (input.roleType        !== undefined) update.roleType        = input.roleType.trim();
   if (input.experienceRange !== undefined) update.experienceRange = input.experienceRange.trim();
   if (input.skills          !== undefined) update.skills          = input.skills;
+  if (input.totalMarks      !== undefined) update.totalMarks      = input.totalMarks;
+  if (input.passMarks       !== undefined) update.passMarks       = input.passMarks;
+  if (input.duration        !== undefined) update.duration        = input.duration;
+  if (input.difficulty      !== undefined) update.difficulty      = input.difficulty.trim();
   if (input.questionSetType !== undefined) update.questionSetType = input.questionSetType.trim();
-  // totalMarks (100), passMarks (60), duration (75), difficulty ("Medium") are fixed — never updated
   if (input.sections        !== undefined) update.sections        = input.sections;
   if (input.codingProblems  !== undefined) update.codingProblems  = input.codingProblems;
   if (input.isPublished     !== undefined) update.isPublished     = input.isPublished;
 
-  const assessment = await AssessmentModel.findOneAndUpdate(
+  const aModel = await resolveAssessmentModel(assessmentId, orgId);
+  const assessment = await aModel.findOneAndUpdate(
     { assessmentId, orgId },
     { $set: update },
     { new: true },
@@ -299,7 +316,8 @@ export const deleteAssessmentService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot delete assessments");
   }
 
-  const result = await AssessmentModel.deleteOne({ assessmentId, orgId });
+  const aModel = await resolveAssessmentModel(assessmentId, orgId);
+  const result = await aModel.deleteOne({ assessmentId, orgId });
   if (result.deletedCount === 0) {
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
   }
@@ -379,7 +397,7 @@ export const getAssessmentOverviewService = async (
   await resolveRole(userId, orgId);
 
   // All assessments for this org (filtered by mode when provided)
-  const assessments = await AssessmentModel.find(
+  const assessments = await getAssessmentModel(mode ?? "live").find(
     { orgId, ...(mode ? { mode } : {}) },
     { assessmentId: 1, assessmentType: 1, creationMethod: 1 },
   ).lean();

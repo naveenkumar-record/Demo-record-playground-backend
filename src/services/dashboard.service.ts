@@ -1,4 +1,4 @@
-import { WorkflowModel } from "../models/workflow.model";
+import { getWorkflowModel } from "../models/workflow.model";
 import { WorkflowCandidateModel } from "../models/workflow-candidate.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel } from "../models/member-user-access.model";
@@ -84,7 +84,7 @@ export const getDashboardStatsService = async (
   if (mode) workflowFilter.mode = mode;
   if (projectId?.trim()) workflowFilter.projectId = projectId.trim();
 
-  const workflowIds = await WorkflowModel.distinct("workflowId", workflowFilter);
+  const workflowIds = await getWorkflowModel(mode ?? "live").distinct("workflowId", workflowFilter);
 
   const statColors = {
     journeysInitiated: "blue"   as const,

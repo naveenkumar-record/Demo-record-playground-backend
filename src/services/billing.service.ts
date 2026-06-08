@@ -1,6 +1,6 @@
 import crypto                        from "crypto";
 import Razorpay                      from "razorpay";
-import { ApiKeyModel }               from "../models/api-key.model";
+import { getApiKeyModel }            from "../models/api-key.model";
 import { SkillVerificationModel }    from "../models/skill-verification.model";
 import { InvoiceModel }              from "../models/invoice.model";
 import { MembersPaymentDetailModel } from "../models/members-payment-detail.model";
@@ -41,7 +41,7 @@ export const getBillingOverviewService = async (userId: string, orgId: string) =
   await resolveRole(userId, orgId);
 
   // Get all LIVE API keys for this org
-  const liveKeys = await ApiKeyModel.find(
+  const liveKeys = await getApiKeyModel("live").find(
     { orgId, mode: "live" },
     { keyId: 1, name: 1, _id: 0 },
   ).lean();
@@ -160,7 +160,7 @@ export const getBillingOverviewService = async (userId: string, orgId: string) =
 
       // Day 16+: deactivate all live keys until invoice is paid
       if (overdue) {
-        await ApiKeyModel.updateMany(
+        await getApiKeyModel("live").updateMany(
           { orgId, mode: "live", isActive: true },
           { $set: { isActive: false } },
         );
@@ -320,7 +320,7 @@ export const verifyPaymentService = async (
   await InvoiceModel.findOneAndUpdate({ orgId, invoiceId }, { status: "paid" });
 
   // Reactivate all live keys once payment is confirmed
-  await ApiKeyModel.updateMany(
+  await getApiKeyModel("live").updateMany(
     { orgId, mode: "live" },
     { $set: { isActive: true } },
   );

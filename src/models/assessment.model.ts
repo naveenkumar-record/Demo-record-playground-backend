@@ -1,5 +1,6 @@
 import crypto from "crypto";
-import { Schema, model } from "mongoose";
+import { Schema, model, Model } from "mongoose";
+import { testConn } from "../config/database";
 
 export type AssessmentCreationMethod = "ai" | "custom";
 
@@ -190,4 +191,19 @@ const assessmentSchema = new Schema<AssessmentDocument>(
 
 assessmentSchema.index({ orgId: 1, name: 1 });
 
-export const AssessmentModel = model<AssessmentDocument>("Assessment", assessmentSchema);
+// Live model uses the default mongoose connection (MONGO_URI).
+// Test model uses the dedicated test connection (MONGO_TEST_URI).
+export const AssessmentModel     = model<AssessmentDocument>("Assessment", assessmentSchema);
+const AssessmentTestModel        = testConn.model<AssessmentDocument>("Assessment", assessmentSchema);
+
+export const getAssessmentModel = (mode: "test" | "live"): Model<AssessmentDocument> =>
+  mode === "test" ? AssessmentTestModel : AssessmentModel;
+
+/** Resolves which model holds the given assessment (live checked first). */
+export const resolveAssessmentModel = async (
+  assessmentId: string,
+  orgId: string,
+): Promise<Model<AssessmentDocument>> => {
+  const exists = await AssessmentModel.exists({ assessmentId, orgId });
+  return exists ? AssessmentModel : AssessmentTestModel;
+};

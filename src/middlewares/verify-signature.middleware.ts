@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { Request, Response, NextFunction } from "express";
-import { ApiKeyModel } from "../models/api-key.model";
+import { getApiKeyModel } from "../models/api-key.model";
 
 // 5 min in production, 30 min in development (avoids clock-skew & Postman delays)
 const TIMESTAMP_WINDOW_MS =
@@ -49,7 +49,9 @@ export const verifySignature = async (
     return;
   }
 
-  const record = await ApiKeyModel.findOne(
+  // Derive mode from the key prefix (wc_ak_test_... vs wc_ak_live_...) so we query the correct DB.
+  const keyMode: "test" | "live" = apiKey.startsWith("wc_ak_test_") ? "test" : "live";
+  const record = await getApiKeyModel(keyMode).findOne(
     { apiKey, isActive: true },
     { secretKey: 1, keyId: 1, orgId: 1, mode: 1, userId: 1, projectId: 1 }
   ).lean();
