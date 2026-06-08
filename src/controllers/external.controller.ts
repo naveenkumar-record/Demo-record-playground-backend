@@ -295,6 +295,7 @@ export const assignCandidates = asyncHandler(async (req: Request, res: Response)
   const assignment = await createAssignmentService({
     assessmentId,
     orgId:    apiKeyRecord.orgId,
+    mode:     "live",
     batchName,
     tag,
     candidates,
@@ -409,6 +410,7 @@ export const submitCandidate = asyncHandler(async (req: Request, res: Response) 
     const assignment = await createAssignmentService({
       assessmentId,
       orgId:     apiKeyRecord.orgId,
+      mode:      "live",
       batchName: `${name} — Self Submitted`,
       tag:       "self-submitted",
       candidates: [{ name, email }],

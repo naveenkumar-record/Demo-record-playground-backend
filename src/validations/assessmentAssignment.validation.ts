@@ -11,6 +11,7 @@ export const assignmentValidation = {
     params: z.object({ assessmentId: z.string().min(1) }),
     body: z.object({
       orgId:      z.string().min(1, "Organization ID is required"),
+      mode:       z.enum(["test", "live"]).default("live"),
       batchName:  z.string().trim().min(1, "Batch name is required").max(150),
       tag:        z.string().trim().max(80).default(""),
       candidates: z.array(candidateSchema).min(1, "At least one candidate is required").max(500),
@@ -44,5 +45,10 @@ export const assignmentValidation = {
       orgId:  z.string().min(1),
       emails: z.array(z.string().email()).min(1).max(500),
     }),
+  }),
+
+  // GET /candidate-session/:candidateId
+  candidateSession: z.object({
+    params: z.object({ candidateId: z.string().min(1) }),
   }),
 };
