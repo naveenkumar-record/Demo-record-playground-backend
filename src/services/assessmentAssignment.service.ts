@@ -6,6 +6,7 @@ import {
 } from "../models/assessmentAssignment.model";
 import { getAssessmentModel, resolveAssessmentModel } from "../models/assessment.model";
 import { getCandidateSessionModel, ICandidateSession } from "../models/candidateSession.model";
+import { getApiKeyModel } from "../models/api-key.model";
 import { emailService } from "./email.service";
 import { assessmentInviteTemplate } from "../views/email-templates";
 import { env } from "../config/env";
@@ -119,11 +120,20 @@ export const createAssignmentService = async (payload: {
   // Send invite emails to all newly assigned candidates (fire-and-forget)
   if (candidateRecords.length > 0) {
     const aModel = await resolveAssessmentModel(payload.assessmentId, payload.orgId);
-    const assessment = await aModel.findOne({ assessmentId: payload.assessmentId }).lean();
+    const [assessment, apiKeyDoc] = await Promise.all([
+      aModel.findOne({ assessmentId: payload.assessmentId }).lean(),
+      getApiKeyModel(payload.mode ?? "live").findOne(
+        { orgId: payload.orgId, mode: payload.mode ?? "live", isActive: true },
+        { keyId: 1 },
+      ).lean(),
+    ]);
     if (assessment) {
+      const keyId = apiKeyDoc?.keyId ?? "";
       await Promise.allSettled(
         candidateRecords.map((candidate) => {
-          const assessmentUrl = `${env.assessmentPortalUrl}/assessment/${payload.assessmentId}`;
+          const assessmentUrl = keyId
+            ? `${env.assessmentPortalUrl}/assessment/${payload.assessmentId}/${keyId}`
+            : `${env.assessmentPortalUrl}/assessment/${payload.assessmentId}`;
           const html = assessmentInviteTemplate({
             candidateName:  candidate.name,
             assessmentName: assessment.name,
