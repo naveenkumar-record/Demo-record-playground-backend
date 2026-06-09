@@ -70,7 +70,7 @@ export const listRequestsService = async (
   await resolveOrgAccess(userId, orgId);
 
   const CandidateModel = getWorkflowCandidateModel(mode);
-  const candidateFilter: Record<string, unknown> = { orgId, mode };
+  const candidateFilter: Record<string, unknown> = { orgId };
   if (filters?.workflowId) candidateFilter.workflowId = filters.workflowId;
   if (filters?.status) candidateFilter.status = filters.status;
 
@@ -294,7 +294,7 @@ export const listLogsService = async (
   await resolveOrgAccess(userId, orgId);
 
   const CandidateModel = getWorkflowCandidateModel(mode);
-  const filter: Record<string, unknown> = { orgId, mode };
+  const filter: Record<string, unknown> = { orgId };
   if (filters?.workflowId) filter.workflowId = filters.workflowId;
 
   const [total, candidates] = await Promise.all([
