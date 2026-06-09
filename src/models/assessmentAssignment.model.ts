@@ -1,5 +1,6 @@
 import crypto from "crypto";
-import { Schema, model } from "mongoose";
+import { Schema, model, Model } from "mongoose";
+import { testConn } from "../config/database";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -17,6 +18,7 @@ export type AssessmentAssignmentDocument = {
   assignmentId:    string;
   assessmentId:    string;
   orgId:           string;
+  mode:            "test" | "live";
   batchName:       string;
   tag:             string;
   candidates:      CandidateRecord[];
@@ -51,6 +53,7 @@ const assessmentAssignmentSchema = new Schema<AssessmentAssignmentDocument>(
     },
     assessmentId:    { type: String, required: true, index: true },
     orgId:           { type: String, required: true, index: true },
+    mode:            { type: String, enum: ["test", "live"], required: true, default: "live" },
     batchName:       { type: String, required: true, trim: true },
     tag:             { type: String, default: "", trim: true },
     candidates:      { type: [candidateSchema], default: [] },
@@ -62,7 +65,26 @@ const assessmentAssignmentSchema = new Schema<AssessmentAssignmentDocument>(
 assessmentAssignmentSchema.index({ assessmentId: 1, orgId: 1 });
 assessmentAssignmentSchema.index({ assessmentId: 1, "candidates.email": 1 });
 
+// Live model — default mongoose connection (MONGO_URI)
 export const AssessmentAssignmentModel = model<AssessmentAssignmentDocument>(
   "AssessmentAssignment",
   assessmentAssignmentSchema,
 );
+
+// Test model — dedicated test connection (MONGO_TEST_URI)
+const AssessmentAssignmentTestModel = testConn.model<AssessmentAssignmentDocument>(
+  "AssessmentAssignment",
+  assessmentAssignmentSchema,
+);
+
+export const getAssignmentModel = (mode: "test" | "live"): Model<AssessmentAssignmentDocument> =>
+  mode === "test" ? AssessmentAssignmentTestModel : AssessmentAssignmentModel;
+
+/** Resolves which DB holds the given assignment (live checked first). */
+export const resolveAssignmentModel = async (
+  assignmentId: string,
+  orgId: string,
+): Promise<Model<AssessmentAssignmentDocument>> => {
+  const exists = await AssessmentAssignmentModel.exists({ assignmentId, orgId });
+  return exists ? AssessmentAssignmentModel : AssessmentAssignmentTestModel;
+};

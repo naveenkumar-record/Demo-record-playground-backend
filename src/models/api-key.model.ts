@@ -1,4 +1,5 @@
-import { Schema, model } from "mongoose";
+import { Schema, model, Model } from "mongoose";
+import { testConn } from "../config/database";
 
 export type ApiKeyDocument = {
   userId: string;
@@ -35,4 +36,10 @@ const apiKeySchema = new Schema<ApiKeyDocument>(
   { timestamps: true, collection: "whitecollar_api_keys" },
 );
 
+// Live model uses the default mongoose connection (MONGO_URI).
+// Test model uses the dedicated test connection (MONGO_TEST_URI).
 export const ApiKeyModel = model<ApiKeyDocument>("whitecollar_api_keys", apiKeySchema);
+const ApiKeyTestModel  = testConn.model<ApiKeyDocument>("whitecollar_api_keys", apiKeySchema);
+
+export const getApiKeyModel = (mode: "test" | "live"): Model<ApiKeyDocument> =>
+  mode === "test" ? ApiKeyTestModel : ApiKeyModel;

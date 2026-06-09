@@ -24,6 +24,7 @@ export const env = {
   nodeEnv,
   port: Number(process.env.PORT ?? 8080),
   mongoUri: required("MONGO_URI"),
+  mongoTestUri: required("MONGO_TEST_URI"),
   clientUrl: process.env.CLIENT_URL ?? "http://localhost:3000",
   assessmentPortalUrl: process.env.ASSESSMENT_PORTAL_URL ?? "http://localhost:3001",
 

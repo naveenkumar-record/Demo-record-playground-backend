@@ -3,8 +3,12 @@ import {
   AssessmentCreationMethod,
   AssessmentSection,
   CodingProblem,
+  getAssessmentModel,
+  resolveAssessmentModel,
 } from "../models/assessment.model";
-import { CandidateSessionModel }    from "../models/candidateSession.model";
+import { getAssignmentModel }          from "../models/assessmentAssignment.model";
+import { getCandidateSessionModel }    from "../models/candidateSession.model";
+import { getSmartAiAssessmentModel }   from "../models/smartAiAssessment.model";
 import { MemberOrganizationModel }  from "../models/member-organization.model";
 import { MemberUserAccessModel }    from "../models/member-user-access.model";
 import { ApiError }                  from "../utils/api-error";
@@ -123,9 +127,10 @@ export const listAssessmentsService = async (
   if (mode)              filter.mode      = mode;
   if (projectId?.trim()) filter.projectId = projectId.trim();
 
+  const AssessmentDbModel = getAssessmentModel(mode ?? "live");
   const [total, assessments] = await Promise.all([
-    AssessmentModel.countDocuments(filter),
-    AssessmentModel.find(filter)
+    AssessmentDbModel.countDocuments(filter),
+    AssessmentDbModel.find(filter)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -145,7 +150,8 @@ export const getAssessmentByIdService = async (
 ): Promise<AssessmentItem> => {
   await resolveRole(userId, orgId);
 
-  const assessment = await AssessmentModel.findOne({ assessmentId, orgId }).lean();
+  const model = await resolveAssessmentModel(assessmentId, orgId);
+  const assessment = await model.findOne({ assessmentId, orgId }).lean();
   if (!assessment) {
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
   }
@@ -161,7 +167,7 @@ export const createAssessmentService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot create assessments");
   }
 
-  const assessment = await AssessmentModel.create({
+  const assessment = await getAssessmentModel(input.mode ?? "test").create({
     orgId:           input.orgId,
     userId,
     name:            input.name,
@@ -198,7 +204,8 @@ export const updateKnowledgeAssessmentService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot modify assessments");
   }
 
-  const assessment = await AssessmentModel.findOneAndUpdate(
+  const aModel = await resolveAssessmentModel(assessmentId, orgId);
+  const assessment = await aModel.findOneAndUpdate(
     { assessmentId, orgId },
     { $set: { sections } },
     { new: true },
@@ -218,7 +225,8 @@ export const publishAssessmentService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot publish assessments");
   }
 
-  const assessment = await AssessmentModel.findOneAndUpdate(
+  const aModel = await resolveAssessmentModel(assessmentId, orgId);
+  const assessment = await aModel.findOneAndUpdate(
     { assessmentId, orgId },
     { $set: { isPublished: true, isActive: true } },
     { new: true },
@@ -238,7 +246,8 @@ export const toggleAssessmentActiveService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot modify assessments");
   }
 
-  const assessment = await AssessmentModel.findOne({ assessmentId, orgId });
+  const aModel = await resolveAssessmentModel(assessmentId, orgId);
+  const assessment = await aModel.findOne({ assessmentId, orgId });
   if (!assessment) throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
 
   assessment.isActive = !assessment.isActive;
@@ -288,7 +297,8 @@ export const updateAssessmentService = async (
   if (input.codingProblems  !== undefined) update.codingProblems  = input.codingProblems;
   if (input.isPublished     !== undefined) update.isPublished     = input.isPublished;
 
-  const assessment = await AssessmentModel.findOneAndUpdate(
+  const aModel = await resolveAssessmentModel(assessmentId, orgId);
+  const assessment = await aModel.findOneAndUpdate(
     { assessmentId, orgId },
     { $set: update },
     { new: true },
@@ -308,7 +318,8 @@ export const deleteAssessmentService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot delete assessments");
   }
 
-  const result = await AssessmentModel.deleteOne({ assessmentId, orgId });
+  const aModel = await resolveAssessmentModel(assessmentId, orgId);
+  const result = await aModel.deleteOne({ assessmentId, orgId });
   if (result.deletedCount === 0) {
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Assessment not found");
   }
@@ -348,35 +359,121 @@ export type AssessmentOverview = {
 const COMPLETED_STATUSES = ["submitted", "timed_out"] as const;
 const STARTED_STATUSES   = ["in_progress", "submitted", "timed_out", "disqualified"] as const;
 
+/** Pull all candidateIds assigned to a set of assessments from the assignment model.
+ *  Using candidateId (plain string) avoids any Mongoose ObjectId-cast issues on sessions. */
+async function getCandidateIds(
+  assignmentModel: ReturnType<typeof getAssignmentModel>,
+  orgId:           string,
+  assessmentIds:   string[],
+): Promise<string[]> {
+  if (assessmentIds.length === 0) return [];
+  const result = await assignmentModel.aggregate<{ id: string }>([
+    { $match: { orgId, assessmentId: { $in: assessmentIds } } },
+    { $unwind: "$candidates" },
+    { $group: { _id: null, ids: { $addToSet: "$candidates.candidateId" } } },
+    { $project: { _id: 0, id: "$ids" } },
+  ]);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (result[0] as any)?.id ?? [];
+}
+
 async function getModeStats(
-  mode:     ModeLabel,
-  subtitle: string,
-  ids:      string[],
+  modeLabel:       ModeLabel,
+  subtitle:        string,
+  assessmentIds:   string[],
+  assignmentModel: ReturnType<typeof getAssignmentModel>,
+  orgId:           string,
+  dbMode:          "test" | "live",
 ): Promise<AssessmentModeStats> {
-  if (ids.length === 0) {
-    return { mode, subtitle, created: 0, assigned: 0, completed: 0, avgScore: 0, passRate: 0 };
+  if (assessmentIds.length === 0) {
+    return { mode: modeLabel, subtitle, created: 0, assigned: 0, completed: 0, avgScore: 0, passRate: 0 };
   }
 
-  const filter = { assessmentStrId: { $in: ids } };
+  // Assigned = sum of totalCandidates in AssignmentModel (reliable)
+  const [assignedAgg, candidateIds] = await Promise.all([
+    assignmentModel.aggregate<{ total: number }>([
+      { $match: { orgId, assessmentId: { $in: assessmentIds } } },
+      { $group: { _id: null, total: { $sum: "$totalCandidates" } } },
+    ]),
+    getCandidateIds(assignmentModel, orgId, assessmentIds),
+  ]);
 
-  const [assigned, completed, passed, avgArr] = await Promise.all([
-    CandidateSessionModel.countDocuments(filter),
-    CandidateSessionModel.countDocuments({ ...filter, status: { $in: COMPLETED_STATUSES } }),
-    CandidateSessionModel.countDocuments({ ...filter, passed: true }),
-    CandidateSessionModel.aggregate([
-      { $match: { ...filter, score: { $exists: true, $ne: null } } },
+  const assigned = assignedAgg[0]?.total ?? 0;
+
+  if (candidateIds.length === 0) {
+    return { mode: modeLabel, subtitle, created: assessmentIds.length, assigned, completed: 0, avgScore: 0, passRate: 0 };
+  }
+
+  // Use the correct DB connection (test vs live) for session lookups
+  const SessionModel = getCandidateSessionModel(dbMode);
+  const cf = { candidateId: { $in: candidateIds } };
+  const [completed, passed, avgArr] = await Promise.all([
+    SessionModel.countDocuments({ ...cf, status: { $in: COMPLETED_STATUSES } }),
+    SessionModel.countDocuments({ ...cf, passed: true }),
+    SessionModel.aggregate([
+      { $match: { ...cf, score: { $exists: true, $ne: null } } },
       { $group: { _id: null, avg: { $avg: "$score" } } },
     ]),
   ]);
 
   return {
-    mode,
+    mode:      modeLabel,
     subtitle,
-    created:   ids.length,
+    created:   assessmentIds.length,
     assigned,
     completed,
     avgScore:  Math.round(avgArr[0]?.avg ?? 0),
     passRate:  completed > 0 ? Math.round((passed / completed) * 100) : 0,
+  };
+}
+
+/** Stats for Smart AI assessments — stored in `smartAi_assessment`, not `whitecollar_assessments`.
+ *  Assigned = users array length; sessions linked by assessmentId string. */
+async function getSmartAiStats(
+  orgId:  string,
+  dbMode: "test" | "live",
+): Promise<AssessmentModeStats & { assessmentIds: string[]; assignedCount: number; startedCount: number; completedCount: number; passedCount: number }> {
+  const SmartModel = getSmartAiAssessmentModel(dbMode);
+
+  const smartDocs = await SmartModel.find(
+    { orgId },
+    { assessmentId: 1, users: 1 },
+  ).lean();
+
+  if (smartDocs.length === 0) {
+    return { mode: "Smart AI", subtitle: "JD / resume / hybrid automation", created: 0, assigned: 0, completed: 0, avgScore: 0, passRate: 0, assessmentIds: [], assignedCount: 0, startedCount: 0, completedCount: 0, passedCount: 0 };
+  }
+
+  const smartAssessmentIds = smartDocs.map((d) => d.assessmentId);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const totalAssigned = smartDocs.reduce((sum, d) => sum + ((d as any).users?.length ?? 0), 0);
+
+  const SessionModel = getCandidateSessionModel(dbMode);
+  const sf = { assessmentId: { $in: smartAssessmentIds } };
+
+  const [started, completed, passed, avgArr] = await Promise.all([
+    SessionModel.countDocuments({ ...sf, status: { $in: STARTED_STATUSES } }),
+    SessionModel.countDocuments({ ...sf, status: { $in: COMPLETED_STATUSES } }),
+    SessionModel.countDocuments({ ...sf, passed: true }),
+    SessionModel.aggregate([
+      { $match: { ...sf, score: { $exists: true, $ne: null } } },
+      { $group: { _id: null, avg: { $avg: "$score" } } },
+    ]),
+  ]);
+
+  return {
+    mode:          "Smart AI",
+    subtitle:      "JD / resume / hybrid automation",
+    created:       smartDocs.length,
+    assigned:      totalAssigned,
+    completed,
+    avgScore:      Math.round(avgArr[0]?.avg ?? 0),
+    passRate:      completed > 0 ? Math.round((passed / completed) * 100) : 0,
+    assessmentIds: smartAssessmentIds,
+    assignedCount: totalAssigned,
+    startedCount:  started,
+    completedCount: completed,
+    passedCount:   passed,
   };
 }
 
@@ -387,46 +484,67 @@ export const getAssessmentOverviewService = async (
 ): Promise<AssessmentOverview> => {
   await resolveRole(userId, orgId);
 
-  // All assessments for this org (filtered by mode when provided)
-  const assessments = await AssessmentModel.find(
-    { orgId, ...(mode ? { mode } : {}) },
+  const dbMode = mode ?? "live";
+
+  // ── Whitecollar assessments (AI Powered + Customized) ──────────────────────
+  const assessments = await getAssessmentModel(dbMode).find(
+    { orgId },
     { assessmentId: 1, assessmentType: 1, creationMethod: 1 },
   ).lean();
 
-  const totalAssessments = assessments.length;
-
-  // Bucket assessment IDs by mode
+  // Bucket: AI Powered vs Customized (Smart AI comes from its own collection)
   const aiIds:     string[] = [];
   const customIds: string[] = [];
-  const smartIds:  string[] = [];
 
   for (const a of assessments) {
-    const t = (a.assessmentType ?? "").toLowerCase();
-    if (t.includes("smart"))        smartIds.push(a.assessmentId);
-    else if (a.creationMethod === "ai") aiIds.push(a.assessmentId);
-    else                            customIds.push(a.assessmentId);
+    if (a.creationMethod === "ai") aiIds.push(a.assessmentId);
+    else                           customIds.push(a.assessmentId);
   }
 
-  const allIds = assessments.map((a) => a.assessmentId);
+  const allWhitecollarIds = assessments.map((a) => a.assessmentId);
+  const AssignmentModel   = getAssignmentModel(dbMode);
 
-  // Parallel aggregation
+  // Assigned count for whitecollar assessments (from AssignmentModel)
+  const assignedAgg = await AssignmentModel.aggregate<{ total: number }>([
+    { $match: { orgId, assessmentId: { $in: allWhitecollarIds } } },
+    { $group: { _id: null, total: { $sum: "$totalCandidates" } } },
+  ]);
+  const whitecollarAssigned = assignedAgg[0]?.total ?? 0;
+
+  // CandidateIds for session lookups (avoids ObjectId casting)
+  const allCandidateIds = await getCandidateIds(AssignmentModel, orgId, allWhitecollarIds);
+  const cf              = { candidateId: { $in: allCandidateIds } };
+  const SessionModel    = getCandidateSessionModel(dbMode);
+
+  // ── Run all queries in parallel ────────────────────────────────────────────
   const [
-    totalAssigned,
-    totalStarted,
-    totalCompleted,
-    totalPassed,
+    wcStarted,
+    wcCompleted,
+    wcPassed,
     aiStats,
     customStats,
     smartStats,
   ] = await Promise.all([
-    CandidateSessionModel.countDocuments({ assessmentStrId: { $in: allIds } }),
-    CandidateSessionModel.countDocuments({ assessmentStrId: { $in: allIds }, status: { $in: STARTED_STATUSES } }),
-    CandidateSessionModel.countDocuments({ assessmentStrId: { $in: allIds }, status: { $in: COMPLETED_STATUSES } }),
-    CandidateSessionModel.countDocuments({ assessmentStrId: { $in: allIds }, passed: true }),
-    getModeStats("AI Powered",  "JD based assessments",           aiIds),
-    getModeStats("Customized",  "Manual question papers",          customIds),
-    getModeStats("Smart AI",    "JD / resume / hybrid automation", smartIds),
+    allCandidateIds.length > 0
+      ? SessionModel.countDocuments({ ...cf, status: { $in: STARTED_STATUSES } })
+      : Promise.resolve(0),
+    allCandidateIds.length > 0
+      ? SessionModel.countDocuments({ ...cf, status: { $in: COMPLETED_STATUSES } })
+      : Promise.resolve(0),
+    allCandidateIds.length > 0
+      ? SessionModel.countDocuments({ ...cf, passed: true })
+      : Promise.resolve(0),
+    getModeStats("AI Powered", "JD based assessments",           aiIds,     AssignmentModel, orgId, dbMode),
+    getModeStats("Customized", "Manual question papers",          customIds, AssignmentModel, orgId, dbMode),
+    getSmartAiStats(orgId, dbMode),
   ]);
+
+  // ── Merge totals across all three sections ─────────────────────────────────
+  const totalAssessments = assessments.length + smartStats.created;
+  const totalAssigned    = whitecollarAssigned + smartStats.assignedCount;
+  const totalStarted     = wcStarted  + smartStats.startedCount;
+  const totalCompleted   = wcCompleted + smartStats.completedCount;
+  const totalPassed      = wcPassed   + smartStats.passedCount;
 
   return {
     stats: {
@@ -444,4 +562,184 @@ export const getAssessmentOverviewService = async (
     },
     modeStats: [aiStats, customStats, smartStats],
   };
+};
+
+// ── Smart AI assessment list + candidate sessions ─────────────────────────────
+
+export type SmartAiAssessmentItem = {
+  assessmentId: string;
+  jobTitle:     string;
+  type:         string;
+  status:       string;
+  createdAt:    string;
+  totalUsers:   number;
+};
+
+export const listSmartAiAssessmentsService = async (
+  userId: string,
+  orgId:  string,
+  mode:   "test" | "live" = "live",
+): Promise<SmartAiAssessmentItem[]> => {
+  await resolveRole(userId, orgId);
+  const docs = await getSmartAiAssessmentModel(mode)
+    .find({ orgId }, { assessmentId: 1, jobTitle: 1, type: 1, status: 1, users: 1, createdAt: 1 })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return docs.map((d: any) => ({
+    assessmentId: d.assessmentId,
+    jobTitle:     d.jobTitle     ?? "Untitled",
+    type:         d.type         ?? "technical",
+    status:       d.status       ?? "draft",
+    createdAt:    d.createdAt?.toISOString?.() ?? "",
+    totalUsers:   d.users?.length ?? 0,
+  }));
+};
+
+export type SmartAiCandidateSession = {
+  candidateId:  string;
+  name:         string;
+  email:        string;
+  status:       string;
+  passed:       boolean | null;
+  score:        number | null;
+  assignedAt:   string | null;
+  submittedAt:  string | null;
+};
+
+export const getSmartAiAssessmentSessionsService = async (
+  userId:       string,
+  orgId:        string,
+  assessmentId: string,
+  mode:         "test" | "live" = "live",
+): Promise<SmartAiCandidateSession[]> => {
+  await resolveRole(userId, orgId);
+
+  // Verify assessment belongs to this org
+  const assessment = await getSmartAiAssessmentModel(mode)
+    .findOne({ assessmentId, orgId }, { users: 1, createdAt: 1 })
+    .lean();
+  if (!assessment) return [];
+
+  // Get sessions for this assessment from candidatesessions
+  const SessionModel = getCandidateSessionModel(mode);
+  const sessions = await SessionModel.find(
+    { assessmentId },
+    { candidateId: 1, candidate: 1, status: 1, passed: 1, score: 1, createdAt: 1, submittedAt: 1 },
+  ).lean();
+
+  // Build a map of email → user from assessment.users for fallback name/email
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const usersMap = new Map((assessment as any).users?.map((u: any) => [u.email, u]) ?? []);
+
+  if (sessions.length > 0) {
+    return sessions.map((s) => ({
+      candidateId: s.candidateId,
+      name:        s.candidate?.name  ?? "—",
+      email:       s.candidate?.email ?? "—",
+      status:      s.status,
+      passed:      s.passed ?? null,
+      score:       s.score  ?? null,
+      assignedAt:  s.createdAt?.toISOString?.() ?? null,
+      submittedAt: s.submittedAt?.toISOString?.() ?? null,
+    }));
+  }
+
+  // Fallback: show users from assessment with no session yet
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (assessment as any).users?.map((u: any) => ({
+    candidateId: "",
+    name:        u.name  ?? "—",
+    email:       u.email ?? "—",
+    status:      "pending",
+    passed:      null,
+    score:       null,
+    assignedAt:  (assessment as any).createdAt?.toISOString?.() ?? null,
+    submittedAt: null,
+  })) ?? [];
+};
+
+// ── Recent sessions for dashboard ─────────────────────────────────────────────
+
+export type RecentSession = {
+  candidateId:     string;
+  candidateName:   string;
+  candidateEmail:  string;
+  assessmentId:    string;
+  assessmentName:  string;
+  score:           number | null;
+  passed:          boolean | null;
+  proctoringScore: number | null;
+  aiFeedback:      string | null;
+  status:          string;
+  submittedAt:     string | null;
+};
+
+export const getRecentSessionsService = async (
+  userId: string,
+  orgId:  string,
+  mode:   "test" | "live" = "live",
+  limit   = 10,
+): Promise<RecentSession[]> => {
+  await resolveRole(userId, orgId);
+
+  // Get all assessment IDs for this org from the correct DB (no mode field filter)
+  const assessments = await getAssessmentModel(mode).find(
+    { orgId },
+    { assessmentId: 1, name: 1 },
+  ).lean();
+
+  if (assessments.length === 0) return [];
+
+  const assessmentMap = new Map(assessments.map((a) => [a.assessmentId, a.name as string]));
+  const assessmentIds = assessments.map((a) => a.assessmentId);
+
+  // Fetch all candidateIds assigned to these assessments (avoids ObjectId casting on sessions)
+  const AssignmentModelRecent = getAssignmentModel(mode);
+  const allCandidateIdsRecent = await getCandidateIds(AssignmentModelRecent, orgId, assessmentIds);
+
+  // Fetch latest sessions using candidateId (plain string — no Mongoose type casting issues)
+  const sessionMatchFilter = allCandidateIdsRecent.length > 0
+    ? { candidateId: { $in: allCandidateIdsRecent }, status: { $in: ["submitted", "timed_out"] } }
+    : { assessmentId: { $in: assessmentIds }, status: { $in: ["submitted", "timed_out"] } };
+
+  const SessionModelRecent = getCandidateSessionModel(mode);
+  const sessions = await SessionModelRecent.find(
+    sessionMatchFilter,
+    {
+      candidateId:     1,
+      candidate:       1,
+      assessmentStrId: 1,
+      assessmentId:    1,
+      score:           1,
+      passed:          1,
+      status:          1,
+      submittedAt:     1,
+      proctoring:      1,
+      aiFeedback:      1,
+    },
+  )
+    .sort({ submittedAt: -1 })
+    .limit(limit)
+    .lean();
+
+  return sessions.map((s) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const aId: string = s.assessmentStrId ?? String((s as any).assessmentId ?? "");
+    return ({
+    candidateId:     s.candidateId,
+    candidateName:   s.candidate?.name ?? "—",
+    candidateEmail:  s.candidate?.email ?? "—",
+    assessmentId:    aId,
+    assessmentName:  assessmentMap.get(aId) ?? aId,
+    score:           s.score ?? null,
+    passed:          s.passed ?? null,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    proctoringScore: (s as any).proctoring?.proctoringScore ?? null,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    aiFeedback:      (s as any).aiFeedback ?? null,
+    status:          s.status,
+    submittedAt:     s.submittedAt?.toISOString?.() ?? null,
+  });});
 };

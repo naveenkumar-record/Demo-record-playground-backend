@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { ApiKeyModel } from "../models/api-key.model";
+import { ApiKeyModel, getApiKeyModel } from "../models/api-key.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel } from "../models/member-user-access.model";
 import { ApiError } from "../utils/api-error";
@@ -18,9 +18,9 @@ const resolveRole = async (userId: string, orgId: string): Promise<RequesterRole
   return memberAccess.role as RequesterRole;
 };
 
-const generateKeyId     = (mode: "test" | "live") => `key_${mode}_${crypto.randomBytes(8).toString("hex")}`;
-const generateApiKey    = (mode: "test" | "live") => `ak_${mode}_${crypto.randomBytes(16).toString("hex")}`;
-const generateSecretKey = (mode: "test" | "live") => `sk_${mode}_${crypto.randomBytes(32).toString("hex")}`;
+const generateKeyId     = (mode: "test" | "live") => `wc_key_${mode}_${crypto.randomBytes(8).toString("hex")}`;
+const generateApiKey    = (mode: "test" | "live") => `wc_ak_${mode}_${crypto.randomBytes(16).toString("hex")}`;
+const generateSecretKey = (mode: "test" | "live") => `wc_sk_${mode}_${crypto.randomBytes(32).toString("hex")}`;
 
 // ─── Create API key ───────────────────────────────────────────────────────────
 
@@ -39,7 +39,7 @@ export const createApiKeyService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot create API keys");
   }
 
-  const created = await ApiKeyModel.create({
+  const created = await getApiKeyModel(data.mode).create({
     userId,
     orgId,
     name: data.name.trim(),
@@ -64,8 +64,19 @@ export const listApiKeysService = async (
   await resolveRole(userId, orgId);
   const filter: Record<string, unknown> = { orgId };
   if (projectId?.trim()) filter.projectId = projectId.trim();
-  if (mode)              filter.mode      = mode;
-  return ApiKeyModel.find(filter, { secretKey: 0 }).sort({ createdAt: -1 }).lean();
+
+  if (mode) {
+    return getApiKeyModel(mode).find(filter, { secretKey: 0 }).sort({ createdAt: -1 }).lean();
+  }
+
+  // No mode specified: return keys from both DBs
+  const [live, test] = await Promise.all([
+    ApiKeyModel.find(filter, { secretKey: 0 }).sort({ createdAt: -1 }).lean(),
+    getApiKeyModel("test").find(filter, { secretKey: 0 }).sort({ createdAt: -1 }).lean(),
+  ]);
+  return [...live, ...test].sort((a, b) =>
+    new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
 };
 
 // ─── Delete API key ───────────────────────────────────────────────────────────
@@ -80,7 +91,9 @@ export const deleteApiKeyService = async (
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot delete API keys");
   }
 
-  const result = await ApiKeyModel.deleteOne({ keyId, orgId });
+  // Determine which DB holds this key from its prefix (wc_key_test_... vs wc_key_live_...)
+  const keyMode: "test" | "live" = keyId.startsWith("wc_key_test_") ? "test" : "live";
+  const result = await getApiKeyModel(keyMode).deleteOne({ keyId, orgId });
   if (result.deletedCount === 0) {
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "API key not found");
   }

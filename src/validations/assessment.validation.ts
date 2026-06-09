@@ -119,6 +119,22 @@ export const assessmentValidation = {
     query: orgIdQuery.extend({ mode: z.enum(["test", "live"]).optional() }),
   }),
 
+  recentSessions: z.object({
+    query: orgIdQuery.extend({
+      mode:  z.enum(["test", "live"]).optional(),
+      limit: z.coerce.number().min(1).max(50).optional(),
+    }),
+  }),
+
+  listSmartAi: z.object({
+    query: orgIdQuery.extend({ mode: z.enum(["test", "live"]).optional() }),
+  }),
+
+  smartAiSessions: z.object({
+    params: z.object({ assessmentId: z.string().min(1) }),
+    query:  orgIdQuery.extend({ mode: z.enum(["test", "live"]).optional() }),
+  }),
+
   toggleActive: z.object({
     params: z.object({ assessmentId: z.string().min(1) }),
     query:  orgIdQuery,

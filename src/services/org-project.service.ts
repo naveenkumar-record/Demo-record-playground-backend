@@ -1,5 +1,5 @@
 import { OrgProjectModel } from "../models/org-project.model";
-import { WorkflowModel } from "../models/workflow.model";
+import { WorkflowModel, getWorkflowModel } from "../models/workflow.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel } from "../models/member-user-access.model";
 import { UserModel } from "../models/user.model";
@@ -57,11 +57,21 @@ export const listOrgProjectsService = async (userId: string, orgId: string) => {
   const users   = await UserModel.find({ userId: { $in: userIds } }, { userId: 1, email: 1, _id: 0 }).lean();
   const emailMap = Object.fromEntries(users.map(u => [u.userId, u.email]));
 
-  const counts = await WorkflowModel.aggregate<{ _id: string; count: number }>([
-    { $match: { orgId, projectId: { $in: projects.map(p => p.projectId) } } },
-    { $group: { _id: "$projectId", count: { $sum: 1 } } },
+  const projectIds = projects.map(p => p.projectId);
+  const [liveCounts, testCounts] = await Promise.all([
+    WorkflowModel.aggregate<{ _id: string; count: number }>([
+      { $match: { orgId, projectId: { $in: projectIds } } },
+      { $group: { _id: "$projectId", count: { $sum: 1 } } },
+    ]),
+    getWorkflowModel("test").aggregate<{ _id: string; count: number }>([
+      { $match: { orgId, projectId: { $in: projectIds } } },
+      { $group: { _id: "$projectId", count: { $sum: 1 } } },
+    ]),
   ]);
-  const countMap = Object.fromEntries(counts.map(c => [c._id, c.count]));
+  const countMap: Record<string, number> = {};
+  for (const row of [...liveCounts, ...testCounts]) {
+    countMap[row._id] = (countMap[row._id] ?? 0) + row.count;
+  }
 
   return projects.map(p => ({
     ...p,
@@ -87,5 +97,8 @@ export const deleteOrgProjectService = async (
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Project not found");
   }
 
-  await WorkflowModel.deleteMany({ orgId, projectId });
+  await Promise.all([
+    WorkflowModel.deleteMany({ orgId, projectId }),
+    getWorkflowModel("test").deleteMany({ orgId, projectId }),
+  ]);
 };

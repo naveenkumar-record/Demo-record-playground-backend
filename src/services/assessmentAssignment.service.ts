@@ -1,6 +1,12 @@
-import { AssessmentAssignmentModel, CandidateRecord } from "../models/assessmentAssignment.model";
-import { AssessmentModel } from "../models/assessment.model";
-import { CandidateSessionModel } from "../models/candidateSession.model";
+import {
+  AssessmentAssignmentModel,
+  getAssignmentModel,
+  resolveAssignmentModel,
+  CandidateRecord,
+} from "../models/assessmentAssignment.model";
+import { getAssessmentModel, resolveAssessmentModel } from "../models/assessment.model";
+import { getCandidateSessionModel, ICandidateSession } from "../models/candidateSession.model";
+import { getApiKeyModel } from "../models/api-key.model";
 import { emailService } from "./email.service";
 import { assessmentInviteTemplate } from "../views/email-templates";
 import { env } from "../config/env";
@@ -45,10 +51,12 @@ export const checkDuplicatesService = async (
   assessmentId: string,
   orgId:        string,
   emails:       string[],
+  mode:         "test" | "live" = "live",
 ): Promise<string[]> => {
   const normalised = emails.map((e) => e.toLowerCase());
+  const Model = getAssignmentModel(mode);
 
-  const existing = await AssessmentAssignmentModel.find(
+  const existing = await Model.find(
     { assessmentId, orgId, "candidates.email": { $in: normalised } },
     { "candidates.email": 1 },
   );
@@ -67,10 +75,13 @@ export const checkDuplicatesService = async (
 export const createAssignmentService = async (payload: {
   assessmentId: string;
   orgId:        string;
+  mode:         "test" | "live";
   batchName:    string;
   tag:          string;
   candidates:   { name: string; email: string }[];
 }): Promise<AssignmentItem> => {
+  const Model = getAssignmentModel(payload.mode);
+
   // 1. Remove in-list duplicates (keep first occurrence per email)
   const seen = new Set<string>();
   const unique: { name: string; email: string }[] = [];
@@ -80,9 +91,9 @@ export const createAssignmentService = async (payload: {
   }
   const inListRemoved = payload.candidates.length - unique.length;
 
-  // 2. Find emails already assigned to this assessment
+  // 2. Find emails already assigned to this assessment (same mode DB)
   const emails = unique.map((c) => c.email.toLowerCase());
-  const alreadyAssigned = await checkDuplicatesService(payload.assessmentId, payload.orgId, emails);
+  const alreadyAssigned = await checkDuplicatesService(payload.assessmentId, payload.orgId, emails, payload.mode);
   const assignedSet = new Set(alreadyAssigned);
 
   // 3. Keep only new candidates
@@ -96,9 +107,10 @@ export const createAssignmentService = async (payload: {
     assignedAt:  new Date(),
   }));
 
-  const doc = await AssessmentAssignmentModel.create({
+  const doc = await Model.create({
     assessmentId:    payload.assessmentId,
     orgId:           payload.orgId,
+    mode:            payload.mode,
     batchName:       payload.batchName.trim(),
     tag:             payload.tag.trim(),
     candidates:      candidateRecords,
@@ -107,11 +119,21 @@ export const createAssignmentService = async (payload: {
 
   // Send invite emails to all newly assigned candidates (fire-and-forget)
   if (candidateRecords.length > 0) {
-    const assessment = await AssessmentModel.findOne({ assessmentId: payload.assessmentId }).lean();
+    const aModel = await resolveAssessmentModel(payload.assessmentId, payload.orgId);
+    const [assessment, apiKeyDoc] = await Promise.all([
+      aModel.findOne({ assessmentId: payload.assessmentId }).lean(),
+      getApiKeyModel(payload.mode ?? "live").findOne(
+        { orgId: payload.orgId, mode: payload.mode ?? "live", isActive: true },
+        { keyId: 1 },
+      ).lean(),
+    ]);
     if (assessment) {
+      const keyId = apiKeyDoc?.keyId ?? "";
       await Promise.allSettled(
         candidateRecords.map((candidate) => {
-          const assessmentUrl = `${env.assessmentPortalUrl}/assessment/${payload.assessmentId}`;
+          const assessmentUrl = keyId
+            ? `${env.assessmentPortalUrl}/assessment/${payload.assessmentId}/${keyId}`
+            : `${env.assessmentPortalUrl}/assessment/${payload.assessmentId}`;
           const html = assessmentInviteTemplate({
             candidateName:  candidate.name,
             assessmentName: assessment.name,
@@ -143,8 +165,10 @@ export const createAssignmentService = async (payload: {
 export const listAssignmentsService = async (
   assessmentId: string,
   orgId:        string,
+  mode:         "test" | "live" = "live",
 ): Promise<AssignmentItem[]> => {
-  const docs = await AssessmentAssignmentModel.find({ assessmentId, orgId }).sort({ createdAt: -1 });
+  const Model = getAssignmentModel(mode);
+  const docs = await Model.find({ assessmentId, orgId }).sort({ createdAt: -1 });
   return docs.map((d) => toItem(d, 0, []));
 };
 
@@ -152,18 +176,10 @@ export const listAssignmentsService = async (
 
 export const listOrgAssignmentsService = async (
   orgId: string,
-  mode?: "test" | "live",
+  mode:  "test" | "live" = "live",
 ): Promise<AssignmentItem[]> => {
-  let filter: Record<string, unknown> = { orgId };
-
-  if (mode) {
-    // Resolve which assessmentIds belong to this mode
-    const assessments = await AssessmentModel.find({ orgId, mode }, { assessmentId: 1 }).lean();
-    const ids = assessments.map((a) => a.assessmentId);
-    filter = { orgId, assessmentId: { $in: ids } };
-  }
-
-  const docs = await AssessmentAssignmentModel.find(filter).sort({ createdAt: -1 });
+  const Model = getAssignmentModel(mode);
+  const docs = await Model.find({ orgId }).sort({ createdAt: -1 });
   return docs.map((d) => toItem(d, 0, []));
 };
 
@@ -181,14 +197,16 @@ export type AssignmentDetailItem = Omit<AssignmentItem, "candidates"> & {
 export const getAssignmentDetailService = async (
   assignmentId: string,
   orgId:        string,
+  mode:         "test" | "live" = "live",
 ): Promise<AssignmentDetailItem | null> => {
-  const doc = await AssessmentAssignmentModel.findOne({ assignmentId, orgId }).lean();
+  const Model = await resolveAssignmentModel(assignmentId, orgId);
+  const doc = await Model.findOne({ assignmentId, orgId }).lean();
   if (!doc) return null;
 
   // Fetch sessions for all candidates in this assignment.
   // candidateId is generated uniquely per assignment so filtering by it alone is sufficient.
   const candidateIds = doc.candidates.map((c: CandidateRecord) => c.candidateId);
-  const sessions = await CandidateSessionModel.find(
+  const sessions = await getCandidateSessionModel(mode).find(
     { candidateId: { $in: candidateIds } },
     { candidateId: 1, passed: 1, score: 1 },
   ).lean();
@@ -217,4 +235,13 @@ export const getAssignmentDetailService = async (
     createdAt:         doc.createdAt?.toISOString?.() ?? "",
     updatedAt:         doc.updatedAt?.toISOString?.() ?? "",
   };
+};
+
+// ── Get full candidate session analytics ─────────────────────────────────────
+
+export const getCandidateSessionService = async (
+  candidateId: string,
+  mode: "test" | "live" = "live",
+): Promise<ICandidateSession | null> => {
+  return getCandidateSessionModel(mode).findOne({ candidateId }).lean() as Promise<ICandidateSession | null>;
 };

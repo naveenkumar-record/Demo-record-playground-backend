@@ -1,5 +1,6 @@
 import crypto from "crypto";
-import { Schema, model } from "mongoose";
+import { Schema, model, Model } from "mongoose";
+import { testConn } from "../config/database";
 
 export type WorkflowVerificationMethod = "text" | "voice" | "video";
 
@@ -64,4 +65,31 @@ const workflowSchema = new Schema<WorkflowDocument>(
 
 workflowSchema.index({ orgId: 1, name: 1 });
 
-export const WorkflowModel = model<WorkflowDocument>("Workflow", workflowSchema);
+// Live model uses the default mongoose connection (MONGO_URI).
+// Test model uses the dedicated test connection (MONGO_TEST_URI).
+export const WorkflowModel     = model<WorkflowDocument>("Workflow", workflowSchema);
+const WorkflowTestModel        = testConn.model<WorkflowDocument>("Workflow", workflowSchema);
+
+export const getWorkflowModel = (mode: "test" | "live"): Model<WorkflowDocument> =>
+  mode === "test" ? WorkflowTestModel : WorkflowModel;
+
+/** Find a workflow by workflowId across both DBs (live first). */
+export const findWorkflowAcrossConns = async (
+  filter: Record<string, unknown>,
+): Promise<(WorkflowDocument & { _id: unknown }) | null> => {
+  const live = await WorkflowModel.findOne(filter).lean();
+  if (live) return live as WorkflowDocument & { _id: unknown };
+  return WorkflowTestModel.findOne(filter).lean() as Promise<(WorkflowDocument & { _id: unknown }) | null>;
+};
+
+/** Find many workflows across both DBs. */
+export const findWorkflowsManyAcrossConns = async (
+  filter: Record<string, unknown>,
+  projection?: Record<string, unknown>,
+): Promise<(WorkflowDocument & { _id: unknown })[]> => {
+  const [live, test] = await Promise.all([
+    WorkflowModel.find(filter, projection).lean(),
+    WorkflowTestModel.find(filter, projection).lean(),
+  ]);
+  return [...live, ...test] as (WorkflowDocument & { _id: unknown })[];
+};
