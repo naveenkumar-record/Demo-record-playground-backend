@@ -1,5 +1,5 @@
 import { getWorkflowModel } from "../models/workflow.model";
-import { WorkflowCandidateModel } from "../models/workflow-candidate.model";
+import { getWorkflowCandidateModel } from "../models/workflow-candidate.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel } from "../models/member-user-access.model";
 import { ApiError } from "../utils/api-error";
@@ -127,12 +127,13 @@ export const getDashboardStatsService = async (
   const baseMatch = { workflowId: { $in: workflowIds } };
 
   // Current period + previous period in parallel
+  const CandidateModel = getWorkflowCandidateModel(mode ?? "live");
   const [currentCounts, previousCounts] = await Promise.all([
-    WorkflowCandidateModel.aggregate<StatusCount>([
+    CandidateModel.aggregate<StatusCount>([
       { $match: { ...baseMatch, createdAt: { $gte: currentStart, $lte: now } } },
       { $group: { _id: "$status", count: { $sum: 1 } } },
     ]),
-    WorkflowCandidateModel.aggregate<StatusCount>([
+    CandidateModel.aggregate<StatusCount>([
       { $match: { ...baseMatch, createdAt: { $gte: previousStart, $lte: previousEnd } } },
       { $group: { _id: "$status", count: { $sum: 1 } } },
     ]),

@@ -1,7 +1,7 @@
-import { WorkflowCandidateModel } from "../models/workflow-candidate.model";
-import { findWorkflowsManyAcrossConns } from "../models/workflow.model";
-import { InterviewResultModel } from "../models/interview-result.model";
-import { InterviewModel } from "../models/interview.model";
+import { getWorkflowCandidateModel } from "../models/workflow-candidate.model";
+import { getWorkflowModel } from "../models/workflow.model";
+import { getInterviewResultModel } from "../models/interview-result.model";
+import { getInterviewModel } from "../models/interview.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel } from "../models/member-user-access.model";
 import { ApiError } from "../utils/api-error";
@@ -64,17 +64,19 @@ export const listRequestsService = async (
   orgId: string,
   page: number,
   limit: number,
+  mode: "test" | "live",
   filters?: { workflowId?: string; status?: string; trustLevel?: string },
 ): Promise<RequestListResult> => {
   await resolveOrgAccess(userId, orgId);
 
-  const candidateFilter: Record<string, unknown> = { orgId };
+  const CandidateModel = getWorkflowCandidateModel(mode);
+  const candidateFilter: Record<string, unknown> = { orgId, mode };
   if (filters?.workflowId) candidateFilter.workflowId = filters.workflowId;
   if (filters?.status) candidateFilter.status = filters.status;
 
   const [total, candidates] = await Promise.all([
-    WorkflowCandidateModel.countDocuments(candidateFilter),
-    WorkflowCandidateModel.find(candidateFilter)
+    CandidateModel.countDocuments(candidateFilter),
+    CandidateModel.find(candidateFilter)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -89,14 +91,16 @@ export const listRequestsService = async (
   }
 
   // Fetch workflow names
+  const WorkflowModel = getWorkflowModel(mode);
   const workflowIds = [...new Set(candidates.map((c) => c.workflowId))];
-  const workflows = await findWorkflowsManyAcrossConns(
+  const workflows = await WorkflowModel.find(
     { workflowId: { $in: workflowIds } },
     { _id: 0, workflowId: 1, name: 1 },
-  );
+  ).lean();
   const workflowNameById = new Map(workflows.map((w) => [w.workflowId, w.name]));
 
   // Fetch interview results for completed candidates
+  const InterviewResultModel = getInterviewResultModel(mode);
   const candidateIds = candidates.map((c) => c.candidateId);
   const results = await InterviewResultModel.find(
     { candidateId: { $in: candidateIds } },
@@ -168,8 +172,10 @@ export type RequestDetail = {
 export const getRequestDetailService = async (
   userId: string,
   candidateId: string,
+  mode: "test" | "live",
 ): Promise<RequestDetail> => {
-  const candidate = await WorkflowCandidateModel.findOne({ candidateId }).lean();
+  const CandidateModel = getWorkflowCandidateModel(mode);
+  const candidate = await CandidateModel.findOne({ candidateId }).lean();
   if (!candidate) {
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Candidate not found");
   }
@@ -177,12 +183,14 @@ export const getRequestDetailService = async (
   await resolveOrgAccess(userId, candidate.orgId);
 
   // Workflow name
-  const workflow = await findWorkflowsManyAcrossConns(
+  const WorkflowModel = getWorkflowModel(mode);
+  const workflow = await WorkflowModel.findOne(
     { workflowId: candidate.workflowId },
     { _id: 0, name: 1 },
-  ).then(r => r[0] ?? null);
+  ).lean();
 
   // Interview result
+  const InterviewResultModel = getInterviewResultModel(mode);
   const resultDoc = await InterviewResultModel.findOne({
     candidateId,
     workflowId: candidate.workflowId,
@@ -193,6 +201,7 @@ export const getRequestDetailService = async (
   let language = "";
 
   if (resultDoc) {
+    const InterviewModel = getInterviewModel(mode);
     const interviews = await InterviewModel.find({ sessionId: resultDoc.sessionId })
       .sort({ questionIndex: 1 })
       .lean();
@@ -279,16 +288,18 @@ export const listLogsService = async (
   orgId: string,
   page: number,
   limit: number,
+  mode: "test" | "live",
   filters?: { workflowId?: string; whatsappStatus?: string },
 ): Promise<LogListResult> => {
   await resolveOrgAccess(userId, orgId);
 
-  const filter: Record<string, unknown> = { orgId };
+  const CandidateModel = getWorkflowCandidateModel(mode);
+  const filter: Record<string, unknown> = { orgId, mode };
   if (filters?.workflowId) filter.workflowId = filters.workflowId;
 
   const [total, candidates] = await Promise.all([
-    WorkflowCandidateModel.countDocuments(filter),
-    WorkflowCandidateModel.find(filter)
+    CandidateModel.countDocuments(filter),
+    CandidateModel.find(filter)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -301,11 +312,12 @@ export const listLogsService = async (
   }
 
   // Fetch workflow names
+  const WorkflowModel = getWorkflowModel(mode);
   const workflowIds = [...new Set(candidates.map((c) => c.workflowId))];
-  const workflows = await findWorkflowsManyAcrossConns(
+  const workflows = await WorkflowModel.find(
     { workflowId: { $in: workflowIds } },
     { _id: 0, workflowId: 1, name: 1 },
-  );
+  ).lean();
   const workflowNameById = new Map(workflows.map((w) => [w.workflowId, w.name]));
 
   let logs: LogItem[] = candidates.map((c) => ({
@@ -336,8 +348,10 @@ export const listLogsService = async (
 export const resendCandidateService = async (
   userId: string,
   candidateId: string,
+  mode: "test" | "live",
 ): Promise<{ wamid: string }> => {
-  const candidate = await WorkflowCandidateModel.findOne({ candidateId }).lean();
+  const CandidateModel = getWorkflowCandidateModel(mode);
+  const candidate = await CandidateModel.findOne({ candidateId }).lean();
   if (!candidate) {
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Candidate not found");
   }
@@ -345,10 +359,11 @@ export const resendCandidateService = async (
   await resolveOrgAccess(userId, candidate.orgId);
 
   // Fetch workflow details for the message template params
-  const workflow = await findWorkflowsManyAcrossConns(
+  const WorkflowModel = getWorkflowModel(mode);
+  const workflow = await WorkflowModel.findOne(
     { workflowId: candidate.workflowId },
     { _id: 0, jobTitle: 1, location: 1, experienceRange: 1 },
-  ).then(r => r[0] ?? null);
+  ).lean();
 
   // Fetch org name for the message
   const org = await MemberOrganizationModel.findOne(
@@ -372,7 +387,7 @@ export const resendCandidateService = async (
   });
 
   // Reset delivery fields so the webhook can process the reply fresh
-  await WorkflowCandidateModel.updateOne(
+  await CandidateModel.updateOne(
     { candidateId },
     {
       $set: {

@@ -2,7 +2,8 @@
  * Read-only model for the `interviews` collection written by the
  * video-verification backend.  We only read from this collection here.
  */
-import { Schema, model } from "mongoose";
+import { Schema, model, Model } from "mongoose";
+import { testConn } from "../config/database";
 
 export type InterviewDocument = {
   sessionId: string;
@@ -38,3 +39,10 @@ export const InterviewModel = model<InterviewDocument>(
   "RecordStudio_Interview",
   interviewSchema,
 );
+const InterviewTestModel = testConn.model<InterviewDocument>(
+  "RecordStudio_Interview",
+  interviewSchema,
+);
+
+export const getInterviewModel = (mode: "test" | "live"): Model<InterviewDocument> =>
+  mode === "test" ? InterviewTestModel : InterviewModel;

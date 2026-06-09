@@ -2,6 +2,11 @@ import crypto from "crypto";
 import { Schema, model, Model } from "mongoose";
 import { testConn } from "../config/database";
 
+export const generateWorkflowId = (mode: "test" | "live"): string => {
+  const prefix = mode === "test" ? "wt" : "wl";
+  return `${prefix}_${crypto.randomBytes(10).toString("hex")}`;
+};
+
 export type WorkflowVerificationMethod = "text" | "voice" | "video";
 
 export type WorkflowDocument = {
@@ -35,7 +40,6 @@ const workflowSchema = new Schema<WorkflowDocument>(
       required: true,
       unique: true,
       immutable: true,
-      default: () => `wf_${crypto.randomBytes(10).toString("hex")}`,
     },
     orgId: { type: String, required: true, trim: true, index: true },
     userId: { type: String, required: true, trim: true, index: true },

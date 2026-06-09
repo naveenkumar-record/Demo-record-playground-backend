@@ -33,11 +33,13 @@ export const listRequests = asyncHandler(
 
     const page       = Math.max(1, parseInt((req.query.page  as string) || "1",  10));
     const limit      = Math.min(50, Math.max(1, parseInt((req.query.limit as string) || "20", 10)));
+    const rawMode    = req.query.mode as string | undefined;
+    const mode       = rawMode === "test" ? "test" : "live";
     const workflowId = req.query.workflowId as string | undefined;
     const status     = req.query.status     as string | undefined;
     const trustLevel = req.query.trustLevel as string | undefined;
 
-    const result = await listRequestsService(req.user.userId, orgId, page, limit, {
+    const result = await listRequestsService(req.user.userId, orgId, page, limit, mode, {
       workflowId: workflowId?.trim() || undefined,
       status:     status?.trim()     || undefined,
       trustLevel: trustLevel?.trim() || undefined,
@@ -61,7 +63,10 @@ export const getRequestDetail = asyncHandler(
       throw new ApiError(HTTP_STATUS.BAD_REQUEST, "candidateId is required");
     }
 
-    const detail = await getRequestDetailService(req.user.userId, candidateId);
+    const rawMode = req.query.mode as string | undefined;
+    const mode    = rawMode === "test" ? "test" : "live";
+
+    const detail = await getRequestDetailService(req.user.userId, candidateId, mode);
 
     res.status(HTTP_STATUS.OK).json(
       apiResponse({ message: "Request detail fetched successfully", data: detail }),
@@ -83,10 +88,12 @@ export const listLogs = asyncHandler(
 
     const page           = Math.max(1, parseInt((req.query.page  as string) || "1",  10));
     const limit          = Math.min(50, Math.max(1, parseInt((req.query.limit as string) || "20", 10)));
+    const rawMode        = req.query.mode as string | undefined;
+    const mode           = rawMode === "test" ? "test" : "live";
     const workflowId     = req.query.workflowId     as string | undefined;
     const whatsappStatus = req.query.whatsappStatus as string | undefined;
 
-    const result = await listLogsService(req.user.userId, orgId, page, limit, {
+    const result = await listLogsService(req.user.userId, orgId, page, limit, mode, {
       workflowId:     workflowId?.trim()     || undefined,
       whatsappStatus: whatsappStatus?.trim() || undefined,
     });
@@ -109,7 +116,10 @@ export const resendLog = asyncHandler(
       throw new ApiError(HTTP_STATUS.BAD_REQUEST, "candidateId is required");
     }
 
-    const result = await resendCandidateService(req.user.userId, candidateId);
+    const rawMode = (req.body?.mode ?? req.query.mode) as string | undefined;
+    const mode    = rawMode === "test" ? "test" : "live";
+
+    const result = await resendCandidateService(req.user.userId, candidateId, mode);
 
     res.status(HTTP_STATUS.OK).json(
       apiResponse({ message: "WhatsApp message resent successfully", data: result }),
