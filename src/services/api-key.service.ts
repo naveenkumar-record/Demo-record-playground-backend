@@ -63,7 +63,7 @@ export const listApiKeysService = async (
 ) => {
   await resolveRole(userId, orgId);
   const filter: Record<string, unknown> = { orgId };
-  if (projectId?.trim()) filter.projectId = projectId.trim();
+  if (projectId !== undefined) filter.projectId = projectId;
 
   if (mode) {
     return getApiKeyModel(mode).find(filter, { secretKey: 0 }).sort({ createdAt: -1 }).lean();

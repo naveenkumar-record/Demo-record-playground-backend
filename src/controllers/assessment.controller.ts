@@ -142,9 +142,10 @@ export const deleteAssessment = asyncHandler(async (req: AuthenticatedRequest, r
 export const getAssessmentOverview = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) { unauthorized(res); return; }
 
-  const orgId = req.query.orgId as string;
-  const mode  = req.query.mode  as "test" | "live" | undefined;
-  const overview = await getAssessmentOverviewService(req.user.userId, orgId, mode);
+  const orgId     = req.query.orgId     as string;
+  const mode      = req.query.mode      as "test" | "live" | undefined;
+  const projectId = req.query.projectId as string | undefined;
+  const overview = await getAssessmentOverviewService(req.user.userId, orgId, mode, projectId);
 
   res.status(HTTP_STATUS.OK).json(
     apiResponse({ message: "Overview fetched successfully", data: { overview } }),

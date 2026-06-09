@@ -56,9 +56,10 @@ export const listAssignments = async (req: Request, res: Response): Promise<void
 // GET /assessments/assignments?orgId=xxx  (all org-wide assignments)
 export const listOrgAssignments = async (req: Request, res: Response): Promise<void> => {
   try {
-    const orgId = req.query.orgId as string;
-    const mode  = (req.query.mode as "test" | "live" | undefined) ?? "live";
-    const assignments = await listOrgAssignmentsService(orgId, mode);
+    const orgId     = req.query.orgId     as string;
+    const mode      = (req.query.mode     as "test" | "live" | undefined) ?? "live";
+    const projectId = req.query.projectId as string | undefined;
+    const assignments = await listOrgAssignmentsService(orgId, mode, projectId);
     res.status(200).json({
       success: true,
       message: "Assignments fetched successfully",
