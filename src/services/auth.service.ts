@@ -1,21 +1,49 @@
 import { AUTH_MESSAGES } from "../constants/auth.constants";
 import { HTTP_STATUS } from "../constants/http.constants";
 import { env } from "../config/env";
-import { UserDocument, UserModel } from "../models/user.model";
+import { UserDocument, UserModel, getUserModel } from "../models/user.model";
 import { ApiError } from "../utils/api-error";
 import { comparePassword, hashPassword } from "../utils/password";
 import { emailService } from "./email.service";
 import { otpService } from "./member-otp.service";
 import { tokenService } from "./token.service";
 import { resetPasswordTemplate, verificationTemplate } from "../views/email-templates";
-import { MemberOrganizationModel } from "../models/member-organization.model";
-import { MemberUserAccessModel } from "../models/member-user-access.model";
+import { MemberOrganizationModel, getMemberOrganizationModel } from "../models/member-organization.model";
+import { MemberUserAccessModel, getMemberUserAccessModel } from "../models/member-user-access.model";
 
+// Check both live and test DBs so the flag is accurate regardless of which mode the user operates in.
 const hasAnyOrganization = async (userId: string): Promise<boolean> => {
-  const owned = await MemberOrganizationModel.findOne({ userId }).select("_id").lean();
-  if (owned) return true;
-  const invited = await MemberUserAccessModel.findOne({ userId }).select("_id").lean();
-  return Boolean(invited);
+  const [liveOwned, testOwned, liveInvited, testInvited] = await Promise.all([
+    MemberOrganizationModel.findOne({ userId }).select("_id").lean(),
+    getMemberOrganizationModel("test").findOne({ userId }).select("_id").lean(),
+    MemberUserAccessModel.findOne({ userId }).select("_id").lean(),
+    getMemberUserAccessModel("test").findOne({ userId }).select("_id").lean(),
+  ]);
+  return Boolean(liveOwned || testOwned || liveInvited || testInvited);
+};
+
+// Upsert the user into the test DB so test-mode operations always have an up-to-date user record.
+const syncUserToTestDb = async (
+  user: Pick<UserDocument, "userId" | "email" | "password" | "isEmailVerified" | "authProviders">,
+): Promise<void> => {
+  const setFields: Record<string, unknown> = {
+    userId: user.userId,
+    email: user.email,
+    isEmailVerified: user.isEmailVerified,
+  };
+  // Only include optional fields when they are actually set on the live document,
+  // to avoid writing empty subdocuments (e.g. authProviders: {}) into the test DB.
+  if (user.password !== undefined) setFields.password = user.password;
+  if (user.authProviders !== undefined) setFields.authProviders = user.authProviders;
+
+  await getUserModel("test").findOneAndUpdate(
+    { email: user.email },
+    {
+      $set: setFields,
+      $setOnInsert: { refreshTokens: [] },
+    },
+    { upsert: true, new: true },
+  );
 };
 
 /**
@@ -87,12 +115,12 @@ const toAuthUserProfile = (
 
 
 export const authService = {
-  /** Register a new refresh token for a user (one entry per device/session). */
+  /** Register a new refresh token for a user in both live and test DBs (one entry per device/session). */
   async addSession(userId: string, refreshToken: string) {
-    await UserModel.findOneAndUpdate(
-      { userId },
-      { $push: { refreshTokens: refreshToken } },
-    );
+    await Promise.all([
+      UserModel.findOneAndUpdate({ userId }, { $push: { refreshTokens: refreshToken } }),
+      getUserModel("test").findOneAndUpdate({ userId }, { $push: { refreshTokens: refreshToken } }),
+    ]);
   },
 
   async checkEmail(input: { email: string }) {
@@ -255,6 +283,9 @@ async resetPassword(input: { resetToken: string; newPassword: string }) {
       throw new ApiError(HTTP_STATUS.FORBIDDEN, AUTH_MESSAGES.EMAIL_NOT_VERIFIED);
     }
 
+    // Sync latest user data to test DB so both environments are up-to-date.
+    await syncUserToTestDb(user);
+
     return {
       ...toAuthUserProfile(user),
       hasOrganization: await hasAnyOrganization(user.userId),
@@ -277,6 +308,9 @@ async resetPassword(input: { resetToken: string; newPassword: string }) {
     }
 
     await user.save();
+
+    // Sync to test DB so Google-login users can operate in both modes.
+    await syncUserToTestDb(user);
 
     return {
       user:            toAuthUserProfile(user),
@@ -340,29 +374,58 @@ async resetPassword(input: { resetToken: string; newPassword: string }) {
       throw new ApiError(HTTP_STATUS.UNAUTHORIZED, AUTH_MESSAGES.INVALID_REFRESH_TOKEN);
     }
 
-    const user = await UserModel.findOne({ userId: payload.userId });
-    if (!user || !user.refreshTokens.includes(refreshToken)) {
-      // Unknown token — possible reuse attack; wipe all sessions for safety
-      if (user) {
-        user.refreshTokens = [];
-        await user.save();
-      }
+    const [liveUser, testUser] = await Promise.all([
+      UserModel.findOne({ userId: payload.userId }),
+      getUserModel("test").findOne({ userId: payload.userId }),
+    ]);
+
+    const liveHasToken = liveUser?.refreshTokens.includes(refreshToken) ?? false;
+    const testHasToken = testUser?.refreshTokens.includes(refreshToken) ?? false;
+
+    if (!liveHasToken && !testHasToken) {
+      // Unknown token — possible reuse attack; wipe all sessions from both DBs for safety
+      await Promise.all([
+        liveUser ? (liveUser.refreshTokens = [], liveUser.save()) : Promise.resolve(),
+        testUser ? (testUser.refreshTokens = [], testUser.save()) : Promise.resolve(),
+      ]);
       throw new ApiError(HTTP_STATUS.UNAUTHORIZED, AUTH_MESSAGES.INVALID_REFRESH_TOKEN);
     }
 
-    // Rotate: remove old token, push new one
-    const newRefreshToken = tokenService.generateRefreshToken({ userId: user.userId, email: user.email });
-    user.refreshTokens = user.refreshTokens.filter((t) => t !== refreshToken);
-    user.refreshTokens.push(newRefreshToken);
-    await user.save();
+    // Rotate: remove old token, push new one in both DBs
+    const sourceUser = liveUser ?? testUser!;
+    const newRefreshToken = tokenService.generateRefreshToken({ userId: sourceUser.userId, email: sourceUser.email });
 
-    return { userId: user.userId, email: user.email, newRefreshToken };
+    await Promise.all([
+      liveUser
+        ? UserModel.findOneAndUpdate(
+            { userId: liveUser.userId },
+            { $pull: { refreshTokens: refreshToken } },
+          ).then(() =>
+            UserModel.findOneAndUpdate(
+              { userId: liveUser.userId },
+              { $push: { refreshTokens: newRefreshToken } },
+            ),
+          )
+        : Promise.resolve(),
+      testUser
+        ? getUserModel("test")
+            .findOneAndUpdate({ userId: testUser.userId }, { $pull: { refreshTokens: refreshToken } })
+            .then(() =>
+              getUserModel("test").findOneAndUpdate(
+                { userId: testUser.userId },
+                { $push: { refreshTokens: newRefreshToken } },
+              ),
+            )
+        : Promise.resolve(),
+    ]);
+
+    return { userId: sourceUser.userId, email: sourceUser.email, newRefreshToken };
   },
 
   async logout(userId: string, refreshToken: string) {
-    await UserModel.findOneAndUpdate(
-      { userId },
-      { $pull: { refreshTokens: refreshToken } },
-    );
+    await Promise.all([
+      UserModel.findOneAndUpdate({ userId }, { $pull: { refreshTokens: refreshToken } }),
+      getUserModel("test").findOneAndUpdate({ userId }, { $pull: { refreshTokens: refreshToken } }),
+    ]);
   },
 };
