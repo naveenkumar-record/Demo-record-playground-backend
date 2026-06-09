@@ -175,11 +175,24 @@ export const listAssignmentsService = async (
 // ── List all assignments for an org ──────────────────────────────────────────
 
 export const listOrgAssignmentsService = async (
-  orgId: string,
-  mode:  "test" | "live" = "live",
+  orgId:      string,
+  mode:       "test" | "live" = "live",
+  projectId?: string,
 ): Promise<AssignmentItem[]> => {
   const Model = getAssignmentModel(mode);
-  const docs = await Model.find({ orgId }).sort({ createdAt: -1 });
+
+  let filter: Record<string, unknown> = { orgId };
+
+  // If projectId is specified, only include assignments whose assessment belongs to that project
+  if (projectId !== undefined) {
+    const assessmentIds = await getAssessmentModel(mode)
+      .find({ orgId, projectId }, { assessmentId: 1 })
+      .lean()
+      .then((docs) => docs.map((d) => d.assessmentId));
+    filter = { orgId, assessmentId: { $in: assessmentIds } };
+  }
+
+  const docs = await Model.find(filter).sort({ createdAt: -1 });
   return docs.map((d) => toItem(d, 0, []));
 };
 

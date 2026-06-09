@@ -471,8 +471,8 @@ export const listWorkflowsService = async (
   await resolveRole(userId, orgId);
 
   const filter: Record<string, unknown> = { orgId };
-  if (mode)              filter.mode      = mode;
-  if (projectId?.trim()) filter.projectId = projectId.trim();
+  if (mode)                  filter.mode      = mode;
+  if (projectId !== undefined) filter.projectId = projectId;
 
   const WorkflowDbModel = getWorkflowModel(mode ?? "live");
   const [total, workflows] = await Promise.all([

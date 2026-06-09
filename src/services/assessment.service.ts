@@ -124,8 +124,8 @@ export const listAssessmentsService = async (
   await resolveRole(userId, orgId);
 
   const filter: Record<string, unknown> = { orgId };
-  if (mode)              filter.mode      = mode;
-  if (projectId?.trim()) filter.projectId = projectId.trim();
+  if (mode)                  filter.mode      = mode;
+  if (projectId !== undefined) filter.projectId = projectId;
 
   const AssessmentDbModel = getAssessmentModel(mode ?? "live");
   const [total, assessments] = await Promise.all([
@@ -478,17 +478,26 @@ async function getSmartAiStats(
 }
 
 export const getAssessmentOverviewService = async (
-  userId: string,
-  orgId:  string,
-  mode?:  "test" | "live",
+  userId:     string,
+  orgId:      string,
+  mode?:      "test" | "live",
+  projectId?: string,
 ): Promise<AssessmentOverview> => {
   await resolveRole(userId, orgId);
 
   const dbMode = mode ?? "live";
 
   // ── Whitecollar assessments (AI Powered + Customized) ──────────────────────
+  // projectId="" means "Default project" (assessments with no project assigned).
+  // projectId is always sent by the frontend — empty string = Default.
+  const assessmentFilter: Record<string, unknown> = { orgId };
+  if (projectId !== undefined) {
+    // Match exact projectId (includes empty string for Default)
+    assessmentFilter.projectId = projectId;
+  }
+
   const assessments = await getAssessmentModel(dbMode).find(
-    { orgId },
+    assessmentFilter,
     { assessmentId: 1, assessmentType: 1, creationMethod: 1 },
   ).lean();
 
@@ -536,7 +545,8 @@ export const getAssessmentOverviewService = async (
       : Promise.resolve(0),
     getModeStats("AI Powered", "JD based assessments",           aiIds,     AssignmentModel, orgId, dbMode),
     getModeStats("Customized", "Manual question papers",          customIds, AssignmentModel, orgId, dbMode),
-    getSmartAiStats(orgId, dbMode),
+    // Smart AI assessments don't have a projectId — only show when Default (projectId="") or no filter
+    (projectId === undefined || projectId === "") ? getSmartAiStats(orgId, dbMode) : Promise.resolve({ mode: "Smart AI" as const, subtitle: "JD / resume / hybrid automation", created: 0, assigned: 0, completed: 0, avgScore: 0, passRate: 0, assessmentIds: [], assignedCount: 0, startedCount: 0, completedCount: 0, passedCount: 0 }),
   ]);
 
   // ── Merge totals across all three sections ─────────────────────────────────
