@@ -1,4 +1,4 @@
-import { OrgProjectModel } from "../models/org-project.model";
+import { OrgProjectModel, getOrgProjectModel } from "../models/org-project.model";
 import { WorkflowModel, getWorkflowModel } from "../models/workflow.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel } from "../models/member-user-access.model";
@@ -38,6 +38,15 @@ export const createOrgProjectService = async (
     name:      trimmed,
     createdBy: userId,
   });
+
+  // Mirror to test DB — fire-and-forget so a test DB hiccup never blocks the response
+  getOrgProjectModel("test")
+    .findOneAndUpdate(
+      { projectId: project.projectId },
+      { $setOnInsert: { projectId: project.projectId, orgId, name: trimmed, createdBy: userId } },
+      { upsert: true, new: true },
+    )
+    .catch(() => {});
 
   return {
     ...project.toObject(),
@@ -97,7 +106,9 @@ export const deleteOrgProjectService = async (
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Project not found");
   }
 
+  // Remove project and its workflows from both DBs
   await Promise.all([
+    getOrgProjectModel("test").deleteOne({ projectId, orgId }),
     WorkflowModel.deleteMany({ orgId, projectId }),
     getWorkflowModel("test").deleteMany({ orgId, projectId }),
   ]);

@@ -1,5 +1,6 @@
-import { Schema, model } from "mongoose";
+import { Schema, model, Model } from "mongoose";
 import crypto from "crypto";
+import { testConn } from "../config/database";
 
 export type OrgProjectDocument = {
   projectId:  string;
@@ -38,8 +39,19 @@ const orgProjectSchema = new Schema<OrgProjectDocument>(
   },
   {
     timestamps: true,
-    collection: "whitecollar_org_projects",
+    collection: "record_studio_org_projects",
   },
 );
 
+// Live model — default mongoose connection (MONGO_URI)
 export const OrgProjectModel = model<OrgProjectDocument>("OrgProject", orgProjectSchema);
+
+// Test model — dedicated test connection (MONGO_TEST_URI)
+const TestOrgProjectModel = testConn.model<OrgProjectDocument>(
+  "TestOrgProject",
+  orgProjectSchema,
+  "record_studio_org_projects",
+);
+
+export const getOrgProjectModel = (mode: "test" | "live"): Model<OrgProjectDocument> =>
+  mode === "test" ? TestOrgProjectModel : OrgProjectModel;

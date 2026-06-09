@@ -1,4 +1,5 @@
-import { Schema, model } from "mongoose";
+import { Schema, model, Model } from "mongoose";
+import { testConn } from "../config/database";
 
 export type UserDocument = {
   userId: string;
@@ -50,4 +51,11 @@ const userSchema = new Schema<UserDocument>(
   },
 );
 
+// Live model — default mongoose connection (MONGO_URI)
 export const UserModel = model<UserDocument>("User", userSchema);
+
+// Test model — dedicated test connection (MONGO_TEST_URI)
+const TestUserModel = testConn.model<UserDocument>("TestUser", userSchema, "record_studio_users");
+
+export const getUserModel = (mode: "test" | "live"): Model<UserDocument> =>
+  mode === "test" ? TestUserModel : UserModel;
