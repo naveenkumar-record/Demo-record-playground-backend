@@ -2,8 +2,8 @@ import { v2 as cloudinary } from "cloudinary";
 import { env } from "../config/env";
 import { ApiError } from "../utils/api-error";
 import { HTTP_STATUS } from "../constants/http.constants";
-import { MemberOrganizationModel, LogoCropData } from "../models/member-organization.model";
-import { MemberUserAccessModel } from "../models/member-user-access.model";
+import { MemberOrganizationModel, getMemberOrganizationModel, LogoCropData } from "../models/member-organization.model";
+import { MemberUserAccessModel, getMemberUserAccessModel } from "../models/member-user-access.model";
 
 
 type RequesterRole = "owner" | "superadmin" | "reader";
@@ -70,6 +70,12 @@ export const updateOrgSettingsService = async (
   if (data.logoCropData !== undefined) org.logoCropData = data.logoCropData;
 
   await org.save();
+
+  // Mirror to test DB — fire-and-forget
+  getMemberOrganizationModel("test")
+    .findOneAndUpdate({ orgId }, { $set: { ...data } })
+    .catch(() => {});
+
   return org;
 };
 
@@ -79,14 +85,19 @@ export const deleteOrgAccountService = async (userId: string, orgId: string) => 
   const role = await resolveRole(userId, orgId);
 
   if (role === "owner") {
-    // Owner deletes the entire organization
-    // 1. Remove all invited members from member_user_access
-    await MemberUserAccessModel.deleteMany({ orgId });
-    // 2. Remove the organization itself from member_organization
-    await MemberOrganizationModel.deleteOne({ orgId });
+    // Owner deletes the entire organization — remove from both DBs
+    await Promise.all([
+      MemberUserAccessModel.deleteMany({ orgId }),
+      getMemberUserAccessModel("test").deleteMany({ orgId }),
+      MemberOrganizationModel.deleteOne({ orgId }),
+      getMemberOrganizationModel("test").deleteOne({ orgId }),
+    ]);
   } else {
-    // Superadmin or reader — remove only themselves from member_user_access
-    await MemberUserAccessModel.deleteOne({ userId, orgId });
+    // Superadmin or reader — remove only themselves from both DBs
+    await Promise.all([
+      MemberUserAccessModel.deleteOne({ userId, orgId }),
+      getMemberUserAccessModel("test").deleteOne({ userId, orgId }),
+    ]);
   }
 
   // Check if the user still has any organizations remaining
@@ -126,6 +137,11 @@ export const deleteOrgLogoService = async (userId: string, orgId: string) => {
   org.logoUrl      = "";
   org.logoCropData = undefined as unknown as typeof org.logoCropData;
   await org.save();
+
+  // Mirror logo removal to test DB — fire-and-forget
+  getMemberOrganizationModel("test")
+    .findOneAndUpdate({ orgId }, { $set: { logoUrl: "", logoCropData: undefined } })
+    .catch(() => {});
 
   return org;
 };

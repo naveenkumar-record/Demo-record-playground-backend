@@ -35,4 +35,4 @@ const OtpSchema = new Schema<OtpDocument>(
 OtpSchema.index({ email: 1, purpose: 1 });
 OtpSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
-export const OtpModel = mongoose.model<OtpDocument>("Otp", OtpSchema, "whitecollar_otp");
+export const OtpModel = mongoose.model<OtpDocument>("Otp", OtpSchema, "record_studio_otp");
