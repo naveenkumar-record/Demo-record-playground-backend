@@ -116,7 +116,10 @@ export const assessmentValidation = {
   }),
 
   overview: z.object({
-    query: orgIdQuery.extend({ mode: z.enum(["test", "live"]).optional() }),
+    query: orgIdQuery.extend({
+      mode:      z.enum(["test", "live"]).optional(),
+      projectId: z.string().optional(),
+    }),
   }),
 
   recentSessions: z.object({
