@@ -252,12 +252,13 @@ async function sendLinkToCandidate(candidateId: string): Promise<void> {
     return;
   }
 
-  const { name, phoneNumber, verificationLink, orgId, language } = candidate as {
+  const { name, phoneNumber, verificationLink, orgId, language, role } = candidate as {
     name: string;
     phoneNumber: string;
     verificationLink: string;
     orgId: string;
     language: string;
+    role: string;
   };
 
   if (!verificationLink || !phoneNumber) {
@@ -269,12 +270,13 @@ async function sendLinkToCandidate(candidateId: string): Promise<void> {
   const orgDoc  = await MemberOrganizationModel.findOne({ orgId }, { orgName: 1 }).lean();
   const orgName = orgDoc?.orgName ?? "Company";
 
-  logger.info("Webhook: sending reply template", { candidateId, phoneNumber, orgName, language });
+  logger.info("Webhook: sending reply template", { candidateId, phoneNumber, orgName, language, role });
 
   try {
     const wamid = await sendWhatsAppReplyTemplate({
       to: phoneNumber,
       orgName,
+      jobTitle: role || "the role",
       verificationLink,
       language: language || "english",
     });
