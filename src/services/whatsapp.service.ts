@@ -37,7 +37,7 @@ const LANGUAGE_CONFIG: Record<string, {
     initiatorLanguageCode: "kn",
     replyTemplate: "v2_kannada_reply_verification_initiator_blue_collar_defualt_message",
     replyLanguageCode: "kn",
-    replyBodyParamCount: 1,
+    replyBodyParamCount: 2,  // {{1}} = orgName, {{2}} = jobTitle
   },
   hindi: {
     initiatorTemplate: "v3_hindi_verification_initiator_blue_collar_defualt_message",
@@ -49,9 +49,9 @@ const LANGUAGE_CONFIG: Record<string, {
   telugu: {
     initiatorTemplate: "v3_telugu_verification_initiator_blue_collar_defualt_message",
     initiatorLanguageCode: "te",
-    replyTemplate: "v3_telegu_reply_verification_initiator_blue_collar_defualt_message",
+    replyTemplate: "v3_telugu_new_reply_verification_initiator_blue_collar_defualt_message",
     replyLanguageCode: "te",
-    replyBodyParamCount: 0,  // Telugu reply template has no body variables
+    replyBodyParamCount: 2,  // {{1}} = orgName, {{2}} = jobTitle
   },
 };
 
