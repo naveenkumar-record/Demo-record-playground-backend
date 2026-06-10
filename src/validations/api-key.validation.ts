@@ -22,6 +22,26 @@ export const apiKeyValidation = {
     }),
   }),
 
+  // PATCH /api-keys/:keyId/assess-config?orgId=xxx
+  updateAssessConfig: z.object({
+    query: orgIdQuery,
+    params: z.object({ keyId: z.string().min(1) }),
+    body: z.object({
+      emailNotificationsEnabled: z.boolean().optional(),
+      assessConfig: z.object({
+        difficultyLevel: z.enum(["easy", "medium", "hard"]),
+        questionRows: z.array(
+          z.object({
+            type: z.enum(["mcq", "true-false", "short-answer", "long-answer", "coding"]),
+            count: z.number().min(0),
+            marksEach: z.number().min(0),
+            enabled: z.boolean(),
+          }),
+        ).min(1),
+      }),
+    }),
+  }),
+
   // DELETE /api-keys/:keyId?orgId=xxx
   delete: z.object({
     query: orgIdQuery,

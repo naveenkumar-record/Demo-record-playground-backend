@@ -8,6 +8,7 @@ import {
   createApiKeyService,
   listApiKeysService,
   deleteApiKeyService,
+  updateAssessConfigService,
 } from "../services/api-key.service";
 
 const unauthorized = (res: Response) =>
@@ -52,6 +53,19 @@ export const createApiKey = asyncHandler(
   },
 );
 
+
+export const updateAssessConfig = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!req.user) { unauthorized(res); return; }
+    const orgId  = String(req.query.orgId ?? "");
+    const keyId  = String(req.params.keyId ?? "");
+    const { assessConfig, emailNotificationsEnabled } = req.body;
+    const updated = await updateAssessConfigService(req.user.userId, orgId, keyId, assessConfig, emailNotificationsEnabled);
+    res.status(HTTP_STATUS.OK).json(
+      apiResponse({ message: "Assessment configuration updated", data: updated }),
+    );
+  },
+);
 
 export const deleteApiKey = asyncHandler(
   async (req: AuthenticatedRequest, res: Response) => {
