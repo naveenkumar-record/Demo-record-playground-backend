@@ -1,4 +1,5 @@
-import { Schema, model } from "mongoose";
+import { Schema, model, Model } from "mongoose";
+import { testConn } from "../config/database";
 
 export type MemberUserAccessRole = "superadmin" | "reader";
 
@@ -42,13 +43,24 @@ const memberUserAccessSchema = new Schema<MemberUserAccessDocument>(
   },
   {
     timestamps: true,
-    collection: "whitecollar_users_access",
+    collection: "record_studio_users_access",
   },
 );
 
 memberUserAccessSchema.index({ orgId: 1, userId: 1 }, { unique: true });
 
+// Live model — default mongoose connection (MONGO_URI)
 export const MemberUserAccessModel = model<MemberUserAccessDocument>(
   "RecordStudioUserAccess",
   memberUserAccessSchema,
 );
+
+// Test model — dedicated test connection (MONGO_TEST_URI)
+const TestMemberUserAccessModel = testConn.model<MemberUserAccessDocument>(
+  "TestRecordStudioUserAccess",
+  memberUserAccessSchema,
+  "record_studio_users_access",
+);
+
+export const getMemberUserAccessModel = (mode: "test" | "live"): Model<MemberUserAccessDocument> =>
+  mode === "test" ? TestMemberUserAccessModel : MemberUserAccessModel;

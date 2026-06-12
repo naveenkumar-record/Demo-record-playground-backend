@@ -4,7 +4,11 @@ import { env } from "../config/env";
 import { logger } from "../utils/logger";
 import { sendWhatsAppReplyTemplate } from "../services/whatsapp.service";
 import { MemberOrganizationModel } from "../models/member-organization.model";
-import { WorkflowCandidateModel } from "../models/workflow-candidate.model";
+import {
+  findCandidateAcrossConns,
+  findOneAndUpdateCandidateAcrossConns,
+  updateCandidateAcrossConns,
+} from "../models/workflow-candidate.model";
 
 // ---------------------------------------------------------------------------
 // Type augmentation — express.json verify() stores raw body here
@@ -217,10 +221,10 @@ async function handleButtonPayload(buttonPayload: string): Promise<void> {
 // Text fallback: find most recent pending candidate by phone
 // ---------------------------------------------------------------------------
 async function handleYesReplyByPhone(phoneNumber: string): Promise<void> {
-  const candidate = await WorkflowCandidateModel.findOne(
+  const candidate = await findCandidateAcrossConns(
     { phoneNumber, status: "requested", linkSentAt: null },
     { candidateId: 1 },
-  ).sort({ createdAt: -1 }).lean();
+  );
 
   if (!candidate?.candidateId) {
     logger.info("Webhook: no pending candidate found for phone", { phoneNumber });
@@ -237,23 +241,24 @@ async function sendLinkToCandidate(candidateId: string): Promise<void> {
   logger.info("Webhook: attempting to send link", { candidateId });
 
   // Atomic claim — only succeeds if linkSentAt is still null
-  const candidate = await WorkflowCandidateModel.findOneAndUpdate(
+  const candidate = await findOneAndUpdateCandidateAcrossConns(
     { candidateId, linkSentAt: null },
     { $set: { linkSentAt: new Date() } },
     { new: true, select: "name phoneNumber verificationLink orgId language" },
-  ).lean();
+  );
 
   if (!candidate) {
     logger.info("Webhook: link already claimed or candidate not found, skipping", { candidateId });
     return;
   }
 
-  const { name, phoneNumber, verificationLink, orgId, language } = candidate as {
+  const { name, phoneNumber, verificationLink, orgId, language, role } = candidate as {
     name: string;
     phoneNumber: string;
     verificationLink: string;
     orgId: string;
     language: string;
+    role: string;
   };
 
   if (!verificationLink || !phoneNumber) {
@@ -265,17 +270,18 @@ async function sendLinkToCandidate(candidateId: string): Promise<void> {
   const orgDoc  = await MemberOrganizationModel.findOne({ orgId }, { orgName: 1 }).lean();
   const orgName = orgDoc?.orgName ?? "Company";
 
-  logger.info("Webhook: sending reply template", { candidateId, phoneNumber, orgName, language });
+  logger.info("Webhook: sending reply template", { candidateId, phoneNumber, orgName, language, role });
 
   try {
     const wamid = await sendWhatsAppReplyTemplate({
       to: phoneNumber,
       orgName,
+      jobTitle: role || "the role",
       verificationLink,
       language: language || "english",
     });
 
-    await WorkflowCandidateModel.updateOne(
+    await updateCandidateAcrossConns(
       { candidateId },
       { $set: { whatsappMessageId: wamid } },
     );
@@ -283,7 +289,7 @@ async function sendLinkToCandidate(candidateId: string): Promise<void> {
     logger.info("Webhook: verification link sent successfully", { candidateId, phoneNumber, wamid });
   } catch (error) {
     // Roll back the claim so a retry attempt can work
-    await WorkflowCandidateModel.updateOne(
+    await updateCandidateAcrossConns(
       { candidateId },
       { $set: { linkSentAt: null } },
     );
@@ -319,14 +325,9 @@ async function handleStatusUpdate(status: Record<string, unknown>): Promise<void
     ? `Opted out (${errorCode})`
     : `Undeliverable: ${errorTitle ?? "unknown"} (${errorCode})${errorDetails ? " — " + errorDetails : ""}`;
 
-  const result = await WorkflowCandidateModel.updateOne(
+  await updateCandidateAcrossConns(
     { whatsappMessageId: wamid },
     { $set: { deliveryError } },
   );
-
-  if (result.matchedCount > 0) {
-    logger.warn("Webhook: delivery failure saved to candidate", { wamid, deliveryError });
-  } else {
-    logger.warn("Webhook: no candidate matched wamid", { wamid });
-  }
+  logger.warn("Webhook: delivery failure saved to candidate", { wamid, deliveryError });
 }

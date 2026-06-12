@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { ApiKeyModel, getApiKeyModel } from "../models/api-key.model";
+import { ApiKeyModel, getApiKeyModel, AssessConfig } from "../models/api-key.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel } from "../models/member-user-access.model";
 import { ApiError } from "../utils/api-error";
@@ -63,7 +63,7 @@ export const listApiKeysService = async (
 ) => {
   await resolveRole(userId, orgId);
   const filter: Record<string, unknown> = { orgId };
-  if (projectId?.trim()) filter.projectId = projectId.trim();
+  if (projectId !== undefined) filter.projectId = projectId;
 
   if (mode) {
     return getApiKeyModel(mode).find(filter, { secretKey: 0 }).sort({ createdAt: -1 }).lean();
@@ -77,6 +77,35 @@ export const listApiKeysService = async (
   return [...live, ...test].sort((a, b) =>
     new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
+};
+
+// ─── Update assess config ─────────────────────────────────────────────────────
+
+export const updateAssessConfigService = async (
+  userId: string,
+  orgId: string,
+  keyId: string,
+  assessConfig: AssessConfig,
+  emailNotificationsEnabled?: boolean,
+) => {
+  const role = await resolveRole(userId, orgId);
+  if (role === "reader") {
+    throw new ApiError(HTTP_STATUS.FORBIDDEN, "Readers cannot update assessment configuration");
+  }
+
+  const keyMode: "test" | "live" = keyId.startsWith("wc_key_test_") ? "test" : "live";
+  const update: Record<string, unknown> = { assessConfig };
+  if (emailNotificationsEnabled !== undefined) {
+    update.emailNotificationsEnabled = emailNotificationsEnabled;
+  }
+
+  const updated = await getApiKeyModel(keyMode).findOneAndUpdate(
+    { keyId, orgId },
+    { $set: update },
+    { new: true, projection: { secretKey: 0 } },
+  );
+  if (!updated) throw new ApiError(HTTP_STATUS.NOT_FOUND, "API key not found");
+  return updated;
 };
 
 // ─── Delete API key ───────────────────────────────────────────────────────────

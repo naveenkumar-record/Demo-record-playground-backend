@@ -1,5 +1,6 @@
-import { Schema, model } from "mongoose";
+import { Schema, model, Model } from "mongoose";
 import { generateRandomId } from "../utils/id-generator";
+import { testConn } from "../config/database";
 
 export type LogoCropData = {
   x: number;
@@ -104,11 +105,22 @@ const memberOrganizationSchema = new Schema<MemberOrganizationDocument>(
   },
   {
     timestamps: true,
-    collection: "whitecollar_users_organization",
+    collection: "record_studio_users_organization",
   },
 );
 
+// Live model — default mongoose connection (MONGO_URI)
 export const MemberOrganizationModel = model<MemberOrganizationDocument>(
   "RecordStudioUsersOrganization",
   memberOrganizationSchema,
 );
+
+// Test model — dedicated test connection (MONGO_TEST_URI)
+const TestMemberOrganizationModel = testConn.model<MemberOrganizationDocument>(
+  "TestRecordStudioUsersOrganization",
+  memberOrganizationSchema,
+  "record_studio_users_organization",
+);
+
+export const getMemberOrganizationModel = (mode: "test" | "live"): Model<MemberOrganizationDocument> =>
+  mode === "test" ? TestMemberOrganizationModel : MemberOrganizationModel;

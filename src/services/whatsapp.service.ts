@@ -12,36 +12,46 @@ const LANGUAGE_CONFIG: Record<string, {
   initiatorLanguageCode: string;
   replyTemplate: string;
   replyLanguageCode: string;
+  // How many body params the reply template expects:
+  //   1 = {{1}} orgName only  (tamil, english, kannada)
+  //   2 = {{1}} orgName + {{2}} jobTitle  (hindi)
+  //   0 = no body params  (telugu)
+  replyBodyParamCount: 0 | 1 | 2;
 }> = {
   tamil: {
     initiatorTemplate: "v3_tamil_verification_initiator_blue_collar_defualt_message",
     initiatorLanguageCode: "ta",
     replyTemplate: "v2_tamil_reply_verification_initiator_blue_collar_defualt_message",
     replyLanguageCode: "ta",
+    replyBodyParamCount: 1,
   },
   english: {
     initiatorTemplate: "v3_english_verification_initiator_blue_collar_defualt_message",
     initiatorLanguageCode: "en",
     replyTemplate: "v2_english_reply_verification_initiator_blue_collar_defualt_message",
     replyLanguageCode: "en",
+    replyBodyParamCount: 1,
   },
   kannada: {
     initiatorTemplate: "v2_kanada_verification_initiator_blue_collar_defualt_message",
     initiatorLanguageCode: "kn",
     replyTemplate: "v2_kannada_reply_verification_initiator_blue_collar_defualt_message",
     replyLanguageCode: "kn",
+    replyBodyParamCount: 2,  // {{1}} = orgName, {{2}} = jobTitle
   },
   hindi: {
     initiatorTemplate: "v3_hindi_verification_initiator_blue_collar_defualt_message",
     initiatorLanguageCode: "hi",
     replyTemplate: "v2_hindi_reply_verification_initiator_blue_collar_defualt_message",
     replyLanguageCode: "hi",
+    replyBodyParamCount: 2,  // {{1}} = orgName, {{2}} = jobTitle
   },
   telugu: {
     initiatorTemplate: "v3_telugu_verification_initiator_blue_collar_defualt_message",
     initiatorLanguageCode: "te",
-    replyTemplate: "v3_telegu_reply_verification_initiator_blue_collar_defualt_message",
+    replyTemplate: "v3_telugu_new_reply_verification_initiator_blue_collar_defualt_message",
     replyLanguageCode: "te",
+    replyBodyParamCount: 2,  // {{1}} = orgName, {{2}} = jobTitle
   },
 };
 
@@ -231,11 +241,13 @@ export const sendWhatsAppVerificationInitiator = async ({
 export const sendWhatsAppReplyTemplate = async ({
   to,
   orgName,
+  jobTitle,
   verificationLink,
   language,
 }: {
   to: string;
   orgName: string;
+  jobTitle: string;
   verificationLink: string;
   language: string;
 }): Promise<string> => {
@@ -254,6 +266,27 @@ export const sendWhatsAppReplyTemplate = async ({
     urlParam = verificationLink;
   }
 
+  // Build body parameters based on how many variables the template expects per language.
+  // replyBodyParamCount tells us exactly what Meta approved:
+  //   0 → no body component (Telugu)
+  //   1 → {{1}} orgName only (Tamil, English, Kannada)
+  //   2 → {{1}} orgName + {{2}} jobTitle (Hindi)
+  const bodyParams: { type: string; text: string }[] = [];
+  if (config.replyBodyParamCount >= 1) bodyParams.push({ type: "text", text: orgName.trim() || "Company" });
+  if (config.replyBodyParamCount >= 2) bodyParams.push({ type: "text", text: jobTitle.trim() || "the role" });
+
+  const components: object[] = [];
+  if (config.replyBodyParamCount > 0) {
+    components.push({ type: "body", parameters: bodyParams });
+  }
+  // "Visit Website" button — dynamic URL suffix
+  components.push({
+    type: "button",
+    sub_type: "url",
+    index: "0",
+    parameters: [{ type: "text", text: urlParam }],
+  });
+
   const requestBody = {
     messaging_product: "whatsapp",
     to,
@@ -261,21 +294,7 @@ export const sendWhatsAppReplyTemplate = async ({
     template: {
       name: config.replyTemplate,
       language: { code: config.replyLanguageCode },
-      components: [
-        {
-          type: "body",
-          parameters: [
-            { type: "text", text: orgName.trim() || "Company" },
-          ],
-        },
-        // "Visit Website" button — dynamic URL suffix
-        {
-          type: "button",
-          sub_type: "url",
-          index: "0",
-          parameters: [{ type: "text", text: urlParam }],
-        },
-      ],
+      components,
     },
   };
 
@@ -285,6 +304,8 @@ export const sendWhatsAppReplyTemplate = async ({
     templateName: config.replyTemplate,
     templateLanguage: config.replyLanguageCode,
     orgName,
+    jobTitle,
+    replyBodyParamCount: config.replyBodyParamCount,
     urlParam,
   });
 

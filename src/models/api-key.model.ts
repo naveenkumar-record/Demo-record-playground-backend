@@ -1,6 +1,18 @@
 import { Schema, model, Model } from "mongoose";
 import { testConn } from "../config/database";
 
+export type QuestionRowConfig = {
+  type: "mcq" | "true-false" | "short-answer" | "long-answer" | "coding";
+  count: number;
+  marksEach: number;
+  enabled: boolean;
+};
+
+export type AssessConfig = {
+  questionRows: QuestionRowConfig[];
+  difficultyLevel: "easy" | "medium" | "hard";
+};
+
 export type ApiKeyDocument = {
   userId: string;
   orgId: string;
@@ -14,6 +26,7 @@ export type ApiKeyDocument = {
   verifiedProfiles: number;
   totalRequests: string;
   emailNotificationsEnabled: boolean;
+  assessConfig?: AssessConfig;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -32,6 +45,23 @@ const apiKeySchema = new Schema<ApiKeyDocument>(
     verifiedProfiles: { type: Number, default: 0 },
     totalRequests: { type: String, default: "0" },
     emailNotificationsEnabled: { type: Boolean, default: false },
+    assessConfig: {
+      type: new Schema(
+        {
+          difficultyLevel: { type: String, enum: ["easy", "medium", "hard"], default: "medium" },
+          questionRows: [
+            {
+              type:       { type: String, enum: ["mcq","true-false","short-answer","long-answer","coding"] },
+              count:      { type: Number, default: 0 },
+              marksEach:  { type: Number, default: 0 },
+              enabled:    { type: Boolean, default: false },
+            },
+          ],
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true, collection: "whitecollar_api_keys" },
 );

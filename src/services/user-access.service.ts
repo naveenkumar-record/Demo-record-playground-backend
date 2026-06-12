@@ -1,9 +1,10 @@
 import { ApiError } from "../utils/api-error";
 import { HTTP_STATUS } from "../constants/http.constants";
 import { UserModel } from "../models/user.model";
-import { MemberOrganizationModel } from "../models/member-organization.model";
+import { MemberOrganizationModel, getMemberOrganizationModel } from "../models/member-organization.model";
 import {
   MemberUserAccessModel,
+  getMemberUserAccessModel,
   MemberUserAccessRole,
 } from "../models/member-user-access.model";
 import { emailService } from "./email.service";
@@ -20,24 +21,18 @@ const ROLE_RANK: Record<RequesterRole, number> = {
 };
 
 /**
- * Validates that `userId` has access to `orgId` and returns their role.
- * - owner: record exists in `member_organization` (org creator — highest privilege)
- * - superadmin / reader: record exists in `member_user_access` with that role
+ * Validates that `userId` has access to `orgId` in the live DB and returns their role.
+ * Auth/ownership checks always run against live DB since org records are mirrored there.
  */
 const validateOrgAccess = async (userId: string, orgId: string) => {
-  // Check if org creator (owner — highest privilege)
   const ownedOrg = await MemberOrganizationModel.findOne({ userId, orgId });
   if (ownedOrg) {
     return { org: ownedOrg, requesterRole: "owner" as RequesterRole };
   }
 
-  // Check invited membership
   const memberAccess = await MemberUserAccessModel.findOne({ userId, orgId });
   if (!memberAccess) {
-    throw new ApiError(
-      HTTP_STATUS.FORBIDDEN,
-      "You don't have access to this organization"
-    );
+    throw new ApiError(HTTP_STATUS.FORBIDDEN, "You don't have access to this organization");
   }
 
   const org = await MemberOrganizationModel.findOne({ orgId });
@@ -54,7 +49,7 @@ export const inviteMemberService = async (
   requesterUserId: string,
   orgId: string,
   email: string,
-  role: MemberUserAccessRole
+  role: MemberUserAccessRole,
 ) => {
   const normalizedEmail = email.trim().toLowerCase();
   const { org, requesterRole } = await validateOrgAccess(requesterUserId, orgId);
@@ -81,6 +76,7 @@ export const inviteMemberService = async (
     throw new ApiError(HTTP_STATUS.CONFLICT, "User is already a member of this organization");
   }
 
+  // Write to live DB
   const access = await MemberUserAccessModel.create({
     orgId: org.orgId,
     userId: invitedUserId,
@@ -89,7 +85,15 @@ export const inviteMemberService = async (
     invitedUserId: requesterUserId,
   });
 
-  // Send invitation email — fire-and-forget so email failure doesn't block the response
+  // Mirror to test DB — fire-and-forget so a test DB hiccup never blocks the response
+  getMemberUserAccessModel("test")
+    .findOneAndUpdate(
+      { orgId: org.orgId, userId: invitedUserId },
+      { $setOnInsert: { orgId: org.orgId, userId: invitedUserId, email: normalizedEmail, role, invitedUserId: requesterUserId } },
+      { upsert: true, new: true },
+    )
+    .catch(() => {});
+
   const loginUrl = `${env.clientUrl}/login`;
   emailService
     .sendEmail({
@@ -102,9 +106,7 @@ export const inviteMemberService = async (
         loginUrl,
       }),
     })
-    .catch(() => {
-      // Email failure is non-fatal — invite was already created
-    });
+    .catch(() => {});
 
   return access;
 };
@@ -114,10 +116,8 @@ export const inviteMemberService = async (
 export const getOrgMembersService = async (requesterUserId: string, orgId: string) => {
   const { org } = await validateOrgAccess(requesterUserId, orgId);
 
-  // Fetch org creator's email
   const creator = await UserModel.findOne({ userId: org.userId }).select("email").lean();
 
-  // Normalize org creator as an owner member entry (highest privilege)
   const superAdminMember = {
     orgId: org.orgId,
     userId: org.userId,
@@ -139,7 +139,7 @@ export const updateMemberRoleService = async (
   requesterUserId: string,
   orgId: string,
   memberUserId: string,
-  role: MemberUserAccessRole
+  role: MemberUserAccessRole,
 ) => {
   const { requesterRole } = await validateOrgAccess(requesterUserId, orgId);
 
@@ -152,24 +152,23 @@ export const updateMemberRoleService = async (
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Member not found in this organization");
   }
 
-  // Ensure requester outranks the target
   if (ROLE_RANK[requesterRole] <= ROLE_RANK[target.role as RequesterRole]) {
-    throw new ApiError(
-      HTTP_STATUS.FORBIDDEN,
-      "You can only update roles of members below your rank"
-    );
+    throw new ApiError(HTTP_STATUS.FORBIDDEN, "You can only update roles of members below your rank");
   }
 
-  // Ensure requester can assign the new role (can't grant equal/higher rank)
   if (ROLE_RANK[requesterRole] <= ROLE_RANK[role as RequesterRole]) {
-    throw new ApiError(
-      HTTP_STATUS.FORBIDDEN,
-      "You cannot assign a role equal to or higher than your own"
-    );
+    throw new ApiError(HTTP_STATUS.FORBIDDEN, "You cannot assign a role equal to or higher than your own");
   }
 
+  // Update live DB
   target.role = role;
   await target.save();
+
+  // Mirror to test DB
+  await getMemberUserAccessModel("test").findOneAndUpdate(
+    { orgId, userId: memberUserId },
+    { $set: { role } },
+  );
 
   return target;
 };
@@ -179,7 +178,7 @@ export const updateMemberRoleService = async (
 export const removeMemberService = async (
   requesterUserId: string,
   orgId: string,
-  memberUserId: string
+  memberUserId: string,
 ) => {
   const { requesterRole } = await validateOrgAccess(requesterUserId, orgId);
 
@@ -192,25 +191,25 @@ export const removeMemberService = async (
     throw new ApiError(HTTP_STATUS.NOT_FOUND, "Member not found in this organization");
   }
 
-  // Ensure requester outranks the target (owner cannot remove owner or superadmin)
   if (ROLE_RANK[requesterRole] <= ROLE_RANK[target.role as RequesterRole]) {
-    throw new ApiError(
-      HTTP_STATUS.FORBIDDEN,
-      "You can only remove members below your rank"
-    );
+    throw new ApiError(HTTP_STATUS.FORBIDDEN, "You can only remove members below your rank");
   }
 
-  await MemberUserAccessModel.deleteOne({ orgId, userId: memberUserId });
+  // Remove from both DBs
+  await Promise.all([
+    MemberUserAccessModel.deleteOne({ orgId, userId: memberUserId }),
+    getMemberUserAccessModel("test").deleteOne({ orgId, userId: memberUserId }),
+  ]);
 
   return { userId: memberUserId };
 };
 
+// ─── Get all organizations for a user ────────────────────────────────────────
+
 export const getUserOrganizationsService = async (userId: string) => {
   const ownedOrg = await MemberOrganizationModel.findOne({ userId }).lean();
 
-  const invitedOrgs = await MemberUserAccessModel.find({ userId })
-    .select("orgId role")
-    .lean();
+  const invitedOrgs = await MemberUserAccessModel.find({ userId }).select("orgId role").lean();
 
   const invitedOrgIds = invitedOrgs.map((a) => a.orgId);
   const invitedOrgDetails = await MemberOrganizationModel.find({
@@ -219,16 +218,17 @@ export const getUserOrganizationsService = async (userId: string) => {
     .select("orgId orgName orgRole logoUrl logoCropData")
     .lean();
 
-  // Org creator is always owner (highest privilege)
   const owned = ownedOrg
-    ? [{
-        orgId: ownedOrg.orgId,
-        orgName: ownedOrg.orgName,
-        orgRole: ownedOrg.orgRole,
-        logoUrl: ownedOrg.logoUrl ?? "",
-        logoCropData: ownedOrg.logoCropData ?? null,
-        userRole: "owner" as const,
-      }]
+    ? [
+        {
+          orgId: ownedOrg.orgId,
+          orgName: ownedOrg.orgName,
+          orgRole: ownedOrg.orgRole,
+          logoUrl: ownedOrg.logoUrl ?? "",
+          logoCropData: ownedOrg.logoCropData ?? null,
+          userRole: "owner" as const,
+        },
+      ]
     : [];
 
   const invited = invitedOrgDetails.map((org) => {

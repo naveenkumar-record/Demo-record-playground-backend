@@ -2,7 +2,8 @@
  * Read-only model for the `interviewresults` collection written by the
  * video-verification backend.  We only read from this collection here.
  */
-import { Schema, model } from "mongoose";
+import { Schema, model, Model } from "mongoose";
+import { testConn } from "../config/database";
 
 type KeySignal = {
   title: string;
@@ -78,3 +79,10 @@ export const InterviewResultModel = model<InterviewResultDocument>(
   "RecordStudio_InterviewResult",
   interviewResultSchema,
 );
+const InterviewResultTestModel = testConn.model<InterviewResultDocument>(
+  "RecordStudio_InterviewResult",
+  interviewResultSchema,
+);
+
+export const getInterviewResultModel = (mode: "test" | "live"): Model<InterviewResultDocument> =>
+  mode === "test" ? InterviewResultTestModel : InterviewResultModel;

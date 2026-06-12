@@ -1,7 +1,7 @@
-import { WorkflowModel, WorkflowVerificationMethod, getWorkflowModel, findWorkflowAcrossConns } from "../models/workflow.model";
+import { WorkflowModel, WorkflowVerificationMethod, getWorkflowModel, findWorkflowAcrossConns, generateWorkflowId } from "../models/workflow.model";
 import crypto from "crypto";
 import { SkillModel } from "../models/skill.model";
-import { WorkflowCandidateModel } from "../models/workflow-candidate.model";
+import { WorkflowCandidateModel, getWorkflowCandidateModel } from "../models/workflow-candidate.model";
 import { MemberOrganizationModel } from "../models/member-organization.model";
 import { MemberUserAccessModel } from "../models/member-user-access.model";
 import { ApiError } from "../utils/api-error";
@@ -227,7 +227,9 @@ export const createWorkflowService = async (
     throw new ApiError(HTTP_STATUS.BAD_REQUEST, `Invalid skill selected: ${invalidSkillId}`);
   }
 
-  const workflow = await getWorkflowModel(input.mode ?? "test").create({
+  const resolvedMode = input.mode ?? "test";
+  const workflow = await getWorkflowModel(resolvedMode).create({
+    workflowId: generateWorkflowId(resolvedMode),
     orgId: input.orgId,
     userId,
     name: input.name,
@@ -242,7 +244,7 @@ export const createWorkflowService = async (
     completionMessage: "You're all set! We'll review your information and reach out shortly.",
     skillIds: input.skillIds,
     verificationMethod: input.verificationMethod,
-    mode: input.mode ?? "test",
+    mode: resolvedMode,
     language: input.language ?? "tamil",
     projectId: input.projectId?.trim() ?? "",
   });
@@ -286,13 +288,15 @@ export const createWorkflowCandidatesService = async (
       phoneNumber,
       role: candidate.role?.trim() ?? "",
       language: languageOverride ?? workflow.language ?? "english",
+      mode: workflow.mode ?? "live",
       verificationLink: buildVerificationLink(workflowId, candidateId),
     };
   });
 
+  const CandidateModel = getWorkflowCandidateModel(workflow.mode ?? "live");
   let created;
   try {
-    created = await WorkflowCandidateModel.insertMany(candidateDocs, { ordered: true });
+    created = await CandidateModel.insertMany(candidateDocs, { ordered: true });
   } catch (error: any) {
     if (error?.code === 11000) {
       throw new ApiError(HTTP_STATUS.CONFLICT, "A candidate with this phone number already exists in this workflow");
@@ -304,7 +308,7 @@ export const createWorkflowCandidatesService = async (
   // The API returns 201 immediately after the DB insert.
   // WhatsApp delivery runs async — failures are written back to each candidate
   // document so the admin can see which sends failed in the requests page.
-  void dispatchWhatsAppMessages(created, {
+  void dispatchWhatsAppMessages(created, workflow.mode ?? "live", {
     orgId: workflow.orgId,
     jobTitle: workflow.jobTitle ?? "",
     location: workflow.location ?? "",
@@ -342,8 +346,10 @@ export const createWorkflowCandidatesService = async (
  */
 async function dispatchWhatsAppMessages(
   candidates: Awaited<ReturnType<typeof WorkflowCandidateModel.insertMany>>,
+  mode: "test" | "live",
   workflowMeta: { orgId: string; jobTitle: string; location: string; experienceRange: string; language: string },
 ): Promise<void> {
+  const CandidateModel = getWorkflowCandidateModel(mode);
   logger.info("dispatchWhatsAppMessages: starting batch", {
     orgId: workflowMeta.orgId,
     language: workflowMeta.language,
@@ -387,7 +393,7 @@ async function dispatchWhatsAppMessages(
         language: workflowMeta.language,
       });
 
-      await WorkflowCandidateModel.updateOne(
+      await CandidateModel.updateOne(
         { candidateId: doc.candidateId },
         {
           $set: {
@@ -416,7 +422,7 @@ async function dispatchWhatsAppMessages(
         stack,
       });
 
-      await WorkflowCandidateModel.updateOne(
+      await CandidateModel.updateOne(
         { candidateId: doc.candidateId },
         { $set: { deliveryError: message, sentAt: null } },
       ).catch((dbErr: unknown) => {
@@ -471,8 +477,8 @@ export const listWorkflowsService = async (
   await resolveRole(userId, orgId);
 
   const filter: Record<string, unknown> = { orgId };
-  if (mode)              filter.mode      = mode;
-  if (projectId?.trim()) filter.projectId = projectId.trim();
+  if (mode)                  filter.mode      = mode;
+  if (projectId !== undefined) filter.projectId = projectId;
 
   const WorkflowDbModel = getWorkflowModel(mode ?? "live");
   const [total, workflows] = await Promise.all([
@@ -494,7 +500,7 @@ export const listWorkflowsService = async (
   const workflowIds = workflows.map((wf) => wf.workflowId);
 
   type CandidateStat = { _id: { workflowId: string; status: string }; count: number };
-  const candidateStats = await WorkflowCandidateModel.aggregate<CandidateStat>([
+  const candidateStats = await getWorkflowCandidateModel(mode ?? "live").aggregate<CandidateStat>([
     { $match: { workflowId: { $in: workflowIds } } },
     { $group: { _id: { workflowId: "$workflowId", status: "$status" }, count: { $sum: 1 } } },
   ]);
