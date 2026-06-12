@@ -16,6 +16,7 @@ const STATIC_ORIGINS = [
   "https://record-studio-frontend.vercel.app",
   "https://skills.userecord.io",
   "https://workforce.userecord.io",
+  "https://workforce-staging.vercel.app"
 ];
 
 if (process.env.CLIENT_URL && !STATIC_ORIGINS.includes(process.env.CLIENT_URL)) {
